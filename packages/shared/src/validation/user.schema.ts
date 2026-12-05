@@ -128,6 +128,26 @@ export const progressPhotoQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(50).default(20),
 });
 
+// Body data read from Apple Health: one record per local day (the day's
+// latest reading). The import only fills empty fields; values the user
+// entered are never overwritten.
+export const importBodyMeasurementsSchema = z.object({
+  records: z
+    .array(
+      z
+        .object({
+          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          weightKg: z.number().positive().max(700).nullable().optional(),
+          bodyFatPct: z.number().min(0).max(100).nullable().optional(),
+          leanMassKg: z.number().positive().max(700).nullable().optional(),
+        })
+        .refine((r) => r.weightKg != null || r.bodyFatPct != null || r.leanMassKg != null, 'Empty record'),
+    )
+    .max(400),
+});
+
+export type ImportBodyMeasurementsInput = z.infer<typeof importBodyMeasurementsSchema>;
+
 export type CreateBodyMeasurementInput = z.infer<typeof createBodyMeasurementSchema>;
 export type CreateProgressPhotoInput = z.infer<typeof createProgressPhotoSchema>;
 export type AdminCreateUserInput = z.infer<typeof adminCreateUserSchema>;

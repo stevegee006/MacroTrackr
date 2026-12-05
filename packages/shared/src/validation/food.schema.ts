@@ -118,3 +118,19 @@ export const ingestImportSchema = z.object({
 export type ParsedFoodItem = z.infer<typeof parsedFoodItemSchema>;
 export type IngestParseInput = z.infer<typeof ingestParseSchema>;
 export type IngestImportInput = z.infer<typeof ingestImportSchema>;
+
+// Admin duplicate merge: each group keeps one food and folds the others
+// into it (log entries and favorites move, then the copies are deleted).
+export const mergeDuplicatesSchema = z.object({
+  groups: z
+    .array(
+      z.object({
+        keepId: z.string().uuid(),
+        removeIds: z.array(z.string().uuid()).min(1).max(100),
+      }),
+    )
+    .min(1)
+    .max(1000),
+});
+
+export type MergeDuplicatesInput = z.infer<typeof mergeDuplicatesSchema>;

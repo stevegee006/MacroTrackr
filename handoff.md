@@ -456,7 +456,8 @@ stalls on that step.**
 
 ### iOS app (Capacitor) — `mobile` branch
 
-**Not merged to `main` yet.** 50 commits, all `feat(mobile)` / `fix(mobile)`.
+**Merged to `main` 2026-12-05** (merge commit, history kept). Keep
+developing iOS on `main` or a fresh branch; `mobile` is done.
 The same Next.js app is bundled into a native iOS shell; there is no separate
 mobile codebase.
 
@@ -975,6 +976,11 @@ Ordered roughly by damage-per-effort of ignoring them.
     `deps` and builds it in `development`/`build`. A new workspace package
     needs the same three lines, or `main`'s image build breaks.
 
+66. **`assets/icon-foreground.png` always shows modified on the Mac.**
+    `generate-brand-assets.mjs` regenerates it on every `cap:sync` and the
+    Mac's sharp/librsvg produces different bytes. Harmless — discard it
+    (`git checkout -- assets/icon-foreground.png`) if it blocks a pull.
+
 65. **Native-only UI must not branch during render.** The static export
     prerenders the web branch; deciding on `Capacitor.isNativePlatform()`
     during render is a hydration mismatch (React #418). Default to the web
@@ -1138,8 +1144,9 @@ because the *reasons* are not in the diffs — the what is in `git log`.
 
 ### iOS app (`mobile` branch, as of 2026-12-05)
 
-On TestFlight (internal), build **1.0 (1)**, installed on the author's
-iPhone and working. Branch is pushed to origin and **not merged to `main`**.
+On TestFlight (internal). Build **1.0 (2)** (from 45197fc) carries the torch, #418 fix,
+shortcut fix and log cleanup; the native-only splash change landed after it
+and ships in the next build. **Merged into `main` 2026-12-05.**
 
 **Confirmed on device:** native fullscreen scanner (emerald frame, no nav
 showing), close-range autofocus via the virtual multi-lens camera (#58),
@@ -1224,7 +1231,7 @@ Known outstanding user-facing items:
 ### iOS app
 
 M1. ~~Confirm `dbe3333` on device~~ — done 2026-12-05.
-M2. **Merge `mobile` into `main`** — checks done 2026-12-05: both Docker
+M2. ~~Merge `mobile` into `main`~~ — merged 2026-12-05. Checks: both Docker
     images build as CI builds them (after #63/#64 fixes), the web image
     serves `/`, `/login`, `/scan`, `/sw.js`, `/manifest.json`; `/api/config`
     is gone (404) and nothing referenced it. Web regressions fixed before

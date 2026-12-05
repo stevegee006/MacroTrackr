@@ -3,17 +3,16 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
-import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Spinner';
 import { Sparkles } from 'lucide-react';
+import { TRACK_ERROR, TRACK_FIELD, TRACK_LABEL, TRACK_PRIMARY } from '@/components/track/styles';
 import type { FoodItem } from '@macrotracker/shared';
 
 interface AIFoodEstimateFormProps {
   onResult: (food: FoodItem) => void;
 }
 
+/** Track sheet → AI. The title and explanation come from MethodView. */
 export function AIFoodEstimateForm({ onResult }: AIFoodEstimateFormProps) {
   const [description, setDescription] = useState('');
   const [weightG, setWeightG] = useState('');
@@ -38,54 +37,51 @@ export function AIFoodEstimateForm({ onResult }: AIFoodEstimateFormProps) {
   const isValid = description.trim().length > 0 && parseFloat(weightG) > 0;
 
   return (
-    <Card className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Sparkles className="h-4 w-4 text-emerald-500" />
-        <h3 className="text-sm font-semibold">AI Food Estimator</h3>
-      </div>
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        Describe what you&apos;re eating and how much it weighs. AI will estimate the macros.
-        Great for produce, meats, and non-prepackaged foods.
-      </p>
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (isValid && !estimateMutation.isPending) estimateMutation.mutate();
+      }}
+    >
+      <label className="block">
+        <span className={TRACK_LABEL}>What is it?</span>
+        <input
+          className={TRACK_FIELD}
+          placeholder="e.g. grilled chicken breast, banana"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
 
-      <Input
-        label="Food description"
-        placeholder="e.g., grilled chicken breast, banana, cooked brown rice"
-        value={description}
-        onChange={(e) => setDescription(e.target.value)}
-      />
-
-      <Input
-        label="Weight (grams)"
-        type="number"
-        min={1}
-        step={1}
-        placeholder="e.g., 200"
-        value={weightG}
-        onChange={(e) => setWeightG(e.target.value)}
-      />
+      <label className="block">
+        <span className={TRACK_LABEL}>Weight (g)</span>
+        <input
+          className={TRACK_FIELD}
+          inputMode="decimal"
+          placeholder="e.g. 200"
+          value={weightG}
+          onChange={(e) => setWeightG(e.target.value)}
+        />
+      </label>
 
       {estimateMutation.isPending ? (
-        <div className="flex items-center justify-center gap-2 py-3">
+        <div className="flex h-14 items-center justify-center gap-2">
           <Spinner />
-          <span className="text-sm text-gray-500 dark:text-gray-400">Estimating nutrition with AI...</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400">Estimating with AI…</span>
         </div>
       ) : (
-        <Button
-          onClick={() => estimateMutation.mutate()}
-          disabled={!isValid}
-          className="w-full"
-        >
-          <Sparkles className="h-4 w-4 mr-1" />
-          Estimate Macros
-        </Button>
+        <button type="submit" disabled={!isValid} className={TRACK_PRIMARY}>
+          <Sparkles className="h-5 w-5" aria-hidden />
+          Estimate macros
+        </button>
       )}
 
       {estimateMutation.isError && (
-        <p className="text-sm text-red-600">
-          {(estimateMutation.error as any)?.message || 'Failed to estimate nutrition. Try a more specific description.'}
+        <p role="alert" className={TRACK_ERROR}>
+          {(estimateMutation.error as any)?.message || 'Could not estimate. Try a more specific description.'}
         </p>
       )}
-    </Card>
+    </form>
   );
 }

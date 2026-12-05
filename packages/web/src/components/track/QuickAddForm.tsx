@@ -6,8 +6,7 @@ import { ChevronLeft } from 'lucide-react';
 import { useTrackLogger, type LogTarget } from '@/lib/use-track-logger';
 import { MEAL_TYPE_LABELS } from '@macrotracker/shared';
 
-const FIELD =
-  'h-12 w-full rounded-2xl border border-gray-300 bg-white px-3 text-base text-gray-900 outline-none focus:border-emerald-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100';
+import { MACRO_LABEL_COLOR, TRACK_ERROR, TRACK_FIELD as FIELD, TRACK_LABEL, TRACK_LABEL_BASE, TRACK_PRIMARY, TRACK_SUBTITLE } from './styles';
 
 /** Calories (and optional macros) with no saved food. */
 export function QuickAddForm({ target, onBack, onAdded }: { target: LogTarget; onBack: () => void; onAdded: () => void }) {
@@ -50,24 +49,24 @@ export function QuickAddForm({ target, onBack, onAdded }: { target: LogTarget; o
       </button>
       <div>
         <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">Quick add</h3>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Just the numbers. Nothing is saved to your foods.</p>
+        <p className={TRACK_SUBTITLE}>Just the numbers. Nothing is saved to your foods.</p>
       </div>
       <label className="block">
-        <span className="mb-1.5 block text-sm font-semibold text-gray-600 dark:text-gray-300">Name (optional)</span>
+        <span className={TRACK_LABEL}>Name (optional)</span>
         <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} placeholder="Quick add" maxLength={255} />
       </label>
       <label className="block">
-        <span className="mb-1.5 block text-sm font-semibold text-gray-600 dark:text-gray-300">Calories</span>
+        <span className={TRACK_LABEL}>Calories</span>
         <input className={FIELD} inputMode="decimal" required value={kcal} onChange={(e) => setKcal(e.target.value)} placeholder="kcal" />
       </label>
       <div className="grid grid-cols-3 gap-2">
         {[
-          { label: 'Protein', value: p, set: setP, color: 'text-red-500' },
-          { label: 'Carbs', value: c, set: setC, color: 'text-orange-500' },
-          { label: 'Fat', value: f, set: setF, color: 'text-blue-500' },
+          { label: 'Protein', value: p, set: setP, color: MACRO_LABEL_COLOR.protein },
+          { label: 'Carbs', value: c, set: setC, color: MACRO_LABEL_COLOR.carbs },
+          { label: 'Fat', value: f, set: setF, color: MACRO_LABEL_COLOR.fat },
         ].map((m) => (
           <label key={m.label} className="block">
-            <span className={`mb-1.5 block text-sm font-semibold ${m.color}`}>{m.label} (g)</span>
+            <span className={`${TRACK_LABEL_BASE} ${m.color}`}>{m.label} (g)</span>
             <input className={FIELD} inputMode="decimal" value={m.value} onChange={(e) => m.set(e.target.value)} placeholder="optional" />
           </label>
         ))}
@@ -75,11 +74,11 @@ export function QuickAddForm({ target, onBack, onAdded }: { target: LogTarget; o
       <button
         type="submit"
         disabled={calories === undefined || add.isPending}
-        className="h-14 w-full rounded-2xl bg-emerald-500 text-lg font-bold text-gray-950 disabled:opacity-50"
+        className={TRACK_PRIMARY}
       >
         {add.isPending ? 'Adding…' : `Add to ${MEAL_TYPE_LABELS[target.meal]}`}
       </button>
-      {add.isError && <p role="alert" className="text-sm text-red-500">{(add.error as Error)?.message || 'Could not add.'}</p>}
+      {add.isError && <p role="alert" className={TRACK_ERROR}>{(add.error as Error)?.message || 'Could not add.'}</p>}
     </form>
   );
 }

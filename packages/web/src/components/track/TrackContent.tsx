@@ -15,6 +15,7 @@ import { ContextChip, ContextPicker } from './ContextChip';
 import { FoodRow } from './FoodRow';
 import { ServingStep } from './ServingStep';
 import { QuickAddForm } from './QuickAddForm';
+import { TRACK_SUBTITLE } from './styles';
 import { LogWeightForm } from './LogWeightForm';
 import {
   quickAddServing,
@@ -432,7 +433,11 @@ function MethodView({
 }) {
   if (method === 'barcode') return <BarcodeView onBack={onBack} onFood={onFood} />;
 
-  const titles = { barcode: 'Scan barcode', label: 'Scan nutrition label', ai: 'Describe it to AI', manual: 'Enter manually' };
+  const copy = {
+    label: { title: 'Scan a nutrition label', subtitle: 'Take or choose a photo of the label. AI reads the numbers.' },
+    ai: { title: 'Describe it to AI', subtitle: 'Say what it is and how much it weighs. Best for produce, meat and home cooking.' },
+    manual: { title: 'Enter manually', subtitle: 'From a label or what you know. Saved to your foods.' },
+  }[method];
 
   return (
     <div className="space-y-4 pb-2">
@@ -443,7 +448,10 @@ function MethodView({
       >
         <ChevronLeft className="h-5 w-5" aria-hidden /> Back
       </button>
-      <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">{titles[method]}</h3>
+      <div>
+        <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">{copy.title}</h3>
+        <p className={TRACK_SUBTITLE}>{copy.subtitle}</p>
+      </div>
       {method === 'label' && <LabelScanner onResult={onFood} />}
       {method === 'ai' && <AIFoodEstimateForm onResult={onFood} />}
       {method === 'manual' && <ManualFoodForm onResult={onFood} />}

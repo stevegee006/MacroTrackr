@@ -107,15 +107,29 @@ export function TrackProvider({ children }: { children: ReactNode }) {
 // is non-scrolling (scrollBody={false}) and this frame splits it: the header
 // is a fixed row and only the body scrolls. Not a sticky header: iOS WebKit
 // updates sticky late during momentum scrolling and rows show through it.
+// Once the list scrolls, a short fade under the header softens the edge
+// where rows disappear (hidden at rest so the first row isn't dimmed).
 function SheetFrame({ header, body }: { header: ReactNode; body: ReactNode }) {
+  const [scrolled, setScrolled] = useState(false);
   return (
     <>
       <div className="shrink-0 px-[18px]">{header}</div>
-      <div
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]"
-        style={{ paddingBottom: SAFE_BOTTOM_PAD }}
-      >
-        {body}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 transition-opacity duration-200"
+          style={{
+            opacity: scrolled ? 1 : 0,
+            background: 'linear-gradient(to bottom, var(--sheet-bg), transparent)',
+          }}
+        />
+        <div
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]"
+          style={{ paddingBottom: SAFE_BOTTOM_PAD }}
+          onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 2)}
+        >
+          {body}
+        </div>
       </div>
     </>
   );

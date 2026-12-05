@@ -3,11 +3,10 @@
 import { useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { Camera, ImagePlus, X } from 'lucide-react';
 import { compressImage } from '@/lib/image-utils';
+import { TRACK_ERROR, TRACK_PRIMARY, TRACK_TILE } from '@/components/track/styles';
 import type { FoodItem } from '@macrotracker/shared';
 
 interface LabelScannerProps {
@@ -64,53 +63,50 @@ export function LabelScanner({ onResult, existingFoodId }: LabelScannerProps) {
     setImageBase64(null);
   }
 
-  const extractLabel = existingFoodId ? 'Update from Label' : 'Extract Nutrition';
+  const extractLabel = existingFoodId ? 'Update from label' : 'Read label';
 
   if (preview && imageBase64) {
     return (
-      <Card className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Label Photo</h3>
+      <div className="space-y-3">
+        <div className="relative">
+          <img
+            src={preview}
+            alt="Nutrition label"
+            className="max-h-64 w-full rounded-2xl border border-gray-200 bg-white object-contain dark:border-gray-700 dark:bg-gray-900"
+          />
           <button
+            type="button"
             onClick={clearPhoto}
-            className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
+            aria-label="Remove photo"
             disabled={scanMutation.isPending}
+            className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white disabled:opacity-50"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <img
-          src={preview}
-          alt="Nutrition label"
-          className="w-full max-h-64 object-contain rounded-lg bg-gray-50 dark:bg-gray-800"
-        />
-
         {scanMutation.isPending ? (
-          <div className="flex items-center justify-center gap-2 py-3">
+          <div className="flex h-14 items-center justify-center gap-2">
             <Spinner />
-            <span className="text-sm text-gray-500 dark:text-gray-400">Analyzing label with AI...</span>
+            <span className="text-sm text-gray-500 dark:text-gray-400">Reading the label with AI…</span>
           </div>
         ) : (
-          <Button
-            onClick={() => scanMutation.mutate(imageBase64)}
-            className="w-full"
-          >
+          <button type="button" onClick={() => scanMutation.mutate(imageBase64)} className={TRACK_PRIMARY}>
             {extractLabel}
-          </Button>
+          </button>
         )}
 
         {scanMutation.isError && (
-          <p className="text-sm text-red-600">
-            {(scanMutation.error as any)?.message || 'Failed to analyze label. Try a clearer photo.'}
+          <p role="alert" className={TRACK_ERROR}>
+            {(scanMutation.error as any)?.message || 'Could not read the label. Try a clearer photo.'}
           </p>
         )}
-      </Card>
+      </div>
     );
   }
 
   return (
-    <div className="flex gap-2">
+    <div className="grid grid-cols-2 gap-2">
       <input
         ref={cameraRef}
         type="file"
@@ -126,22 +122,14 @@ export function LabelScanner({ onResult, existingFoodId }: LabelScannerProps) {
         onChange={handleFileChange}
         className="hidden"
       />
-      <Button
-        variant="secondary"
-        onClick={() => cameraRef.current?.click()}
-        className="flex-1 flex items-center justify-center gap-2"
-      >
-        <Camera className="h-4 w-4" />
-        Take Photo
-      </Button>
-      <Button
-        variant="secondary"
-        onClick={() => libraryRef.current?.click()}
-        className="flex-1 flex items-center justify-center gap-2"
-      >
-        <ImagePlus className="h-4 w-4" />
-        Choose Photo
-      </Button>
+      <button type="button" onClick={() => cameraRef.current?.click()} className={TRACK_TILE}>
+        <Camera className="h-6 w-6 text-purple-500" aria-hidden />
+        Take photo
+      </button>
+      <button type="button" onClick={() => libraryRef.current?.click()} className={TRACK_TILE}>
+        <ImagePlus className="h-6 w-6 text-purple-500" aria-hidden />
+        Choose photo
+      </button>
     </div>
   );
 }

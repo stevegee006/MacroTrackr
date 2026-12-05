@@ -3,18 +3,26 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
-import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
+import {
+  MACRO_LABEL_COLOR,
+  TRACK_ERROR,
+  TRACK_FIELD,
+  TRACK_LABEL,
+  TRACK_LABEL_BASE,
+  TRACK_PRIMARY,
+} from '@/components/track/styles';
 import type { FoodItem } from '@macrotracker/shared';
 
 interface ManualFoodFormProps {
   onResult: (food: FoodItem) => void;
 }
 
+type Field = 'name' | 'brand' | 'servingSizeG' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar';
+
+/** Track sheet → Manual. The title and explanation come from MethodView. */
 export function ManualFoodForm({ onResult }: ManualFoodFormProps) {
   const [inputMode, setInputMode] = useState<'serving' | '100g'>('serving');
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<Record<Field, string>>({
     name: '',
     brand: '',
     servingSizeG: '100',
@@ -53,149 +61,112 @@ export function ManualFoodForm({ onResult }: ManualFoodFormProps) {
     },
   });
 
-  function updateField(field: string, value: string) {
+  function updateField(field: Field, value: string) {
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
   const isValid = form.name.trim().length > 0 && parseFloat(form.servingSizeG) > 0;
 
+  const numberInput = (field: Field, label: string, labelClass = '', placeholder = '0') => (
+    <label className="block">
+      <span className={labelClass ? `${TRACK_LABEL_BASE} ${labelClass}` : TRACK_LABEL}>{label}</span>
+      <input
+        className={TRACK_FIELD}
+        inputMode="decimal"
+        placeholder={placeholder}
+        value={form[field]}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => updateField(field, e.target.value)}
+      />
+    </label>
+  );
+
   return (
-    <Card className="space-y-4">
-      <h3 className="text-sm font-semibold">Add Food Manually</h3>
-      <p className="text-xs text-gray-500 dark:text-gray-400">
-        Enter the nutritional information from a label or your own knowledge.
-      </p>
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (isValid && !createMutation.isPending) createMutation.mutate();
+      }}
+    >
+      <label className="block">
+        <span className={TRACK_LABEL}>Food name</span>
+        <input
+          className={TRACK_FIELD}
+          placeholder="e.g. Oatmeal, Greek yogurt"
+          value={form.name}
+          onChange={(e) => updateField('name', e.target.value)}
+        />
+      </label>
 
-      <Input
-        label="Food name"
-        placeholder="e.g., Oatmeal, Greek Yogurt"
-        value={form.name}
-        onChange={(e) => updateField('name', e.target.value)}
-      />
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className={TRACK_LABEL}>Brand (optional)</span>
+          <input
+            className={TRACK_FIELD}
+            placeholder="e.g. Quaker"
+            value={form.brand}
+            onChange={(e) => updateField('brand', e.target.value)}
+          />
+        </label>
+        {numberInput('servingSizeG', 'Serving (g)', '', '100')}
+      </div>
 
-      <Input
-        label="Brand (optional)"
-        placeholder="e.g., Quaker"
-        value={form.brand}
-        onChange={(e) => updateField('brand', e.target.value)}
-      />
-
-      <Input
-        label="Serving size (g)"
-        type="number"
-        min={1}
-        placeholder="100"
-        value={form.servingSizeG}
-        onChange={(e) => updateField('servingSizeG', e.target.value)}
-      />
-
-      {/* Input mode toggle */}
-      <div className="flex items-center gap-2">
-        <span className="text-xs text-gray-500 dark:text-gray-400">Enter values</span>
-        <div className="flex rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5">
-          <button
-            onClick={() => setInputMode('serving')}
-            className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-              inputMode === 'serving'
-                ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm'
-                : 'text-gray-500 dark:text-gray-400'
-            }`}
-          >
-            Per serving
-          </button>
-          <button
-            onClick={() => setInputMode('100g')}
-            className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-              inputMode === '100g'
-                ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm'
-                : 'text-gray-500 dark:text-gray-400'
-            }`}
-          >
-            Per 100g
-          </button>
+      {/* Same segmented control as Recent / Frequent / Favorites. */}
+      <div>
+        <span className={TRACK_LABEL}>Values are</span>
+        <div className="grid grid-cols-2 rounded-2xl border border-gray-200 p-1 dark:border-gray-700" role="radiogroup">
+          {(
+            [
+              ['serving', 'Per serving'],
+              ['100g', 'Per 100g'],
+            ] as const
+          ).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={inputMode === mode}
+              onClick={() => setInputMode(mode)}
+              className={`min-h-[44px] rounded-xl text-[15px] font-semibold ${
+                inputMode === mode
+                  ? 'bg-white text-gray-900 shadow-sm dark:bg-gray-800 dark:text-gray-100'
+                  : 'text-gray-500 dark:text-gray-400'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Required macros */}
-      <div className="grid grid-cols-2 gap-3">
-        <Input
-          label={`Calories${inputMode === 'serving' ? ' / serving' : ' / 100g'}`}
-          type="number"
-          min={0}
-          placeholder="0"
-          value={form.calories}
-          onChange={(e) => updateField('calories', e.target.value)}
-        />
-        <Input
-          label={`Protein (g)${inputMode === 'serving' ? ' / serving' : ' / 100g'}`}
-          type="number"
-          min={0}
-          step={0.1}
-          placeholder="0"
-          value={form.protein}
-          onChange={(e) => updateField('protein', e.target.value)}
-        />
-        <Input
-          label={`Carbs (g)${inputMode === 'serving' ? ' / serving' : ' / 100g'}`}
-          type="number"
-          min={0}
-          step={0.1}
-          placeholder="0"
-          value={form.carbs}
-          onChange={(e) => updateField('carbs', e.target.value)}
-        />
-        <Input
-          label={`Fat (g)${inputMode === 'serving' ? ' / serving' : ' / 100g'}`}
-          type="number"
-          min={0}
-          step={0.1}
-          placeholder="0"
-          value={form.fat}
-          onChange={(e) => updateField('fat', e.target.value)}
-        />
+      {numberInput('calories', 'Calories')}
+      <div className="grid grid-cols-3 gap-2">
+        {numberInput('protein', 'Protein (g)', MACRO_LABEL_COLOR.protein)}
+        {numberInput('carbs', 'Carbs (g)', MACRO_LABEL_COLOR.carbs)}
+        {numberInput('fat', 'Fat (g)', MACRO_LABEL_COLOR.fat)}
       </div>
 
-      {/* Optional macros */}
-      <details className="text-xs">
-        <summary className="text-gray-500 dark:text-gray-400 cursor-pointer hover:text-gray-700 dark:hover:text-gray-300">
-          Optional: Fiber & Sugar
+      <details className="group">
+        <summary className="flex min-h-[44px] cursor-pointer list-none items-center text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+          <span className="group-open:hidden">+ Fiber & sugar (optional)</span>
+          <span className="hidden group-open:inline">− Fiber & sugar</span>
         </summary>
-        <div className="grid grid-cols-2 gap-3 mt-2">
-          <Input
-            label={`Fiber (g)${inputMode === 'serving' ? ' / serving' : ' / 100g'}`}
-            type="number"
-            min={0}
-            step={0.1}
-            placeholder=""
-            value={form.fiber}
-            onChange={(e) => updateField('fiber', e.target.value)}
-          />
-          <Input
-            label={`Sugar (g)${inputMode === 'serving' ? ' / serving' : ' / 100g'}`}
-            type="number"
-            min={0}
-            step={0.1}
-            placeholder=""
-            value={form.sugar}
-            onChange={(e) => updateField('sugar', e.target.value)}
-          />
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          {numberInput('fiber', 'Fiber (g)', '', 'optional')}
+          {numberInput('sugar', 'Sugar (g)', '', 'optional')}
         </div>
       </details>
 
-      <Button
-        onClick={() => createMutation.mutate()}
-        isLoading={createMutation.isPending}
-        disabled={!isValid}
-        className="w-full"
-      >
-        Save Food Item
-      </Button>
+      <button type="submit" disabled={!isValid || createMutation.isPending} className={TRACK_PRIMARY}>
+        {createMutation.isPending ? 'Saving…' : 'Save food'}
+      </button>
 
       {createMutation.isError && (
-        <p className="text-sm text-red-600">
-          {(createMutation.error as any)?.message || 'Failed to save food item.'}
+        <p role="alert" className={TRACK_ERROR}>
+          {(createMutation.error as any)?.message || 'Could not save this food.'}
         </p>
       )}
-    </Card>
+    </form>
   );
 }

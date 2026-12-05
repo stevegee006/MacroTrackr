@@ -13,11 +13,21 @@ interface Action {
   gradient: string;
 }
 
+// Colours are inline styles, not Tailwind classes: on-device WebKit rendered
+// the tiles white and dropped the gradients even though the compiled CSS was
+// correct. Inline styles sidestep that entirely.
 const ACTIONS: Action[] = [
-  { key: 'search',  label: 'Search', Icon: Search,      gradient: 'from-blue-500 to-blue-600' },
-  { key: 'barcode', label: 'Scan',   Icon: ScanBarcode, gradient: 'from-orange-500 to-orange-600' },
-  { key: 'label',   label: 'Label',  Icon: ScanLine,    gradient: 'from-purple-500 to-purple-600' },
+  { key: 'search',  label: 'Search', Icon: Search,      gradient: 'linear-gradient(135deg, #3b82f6, #2563eb)' },
+  { key: 'barcode', label: 'Scan',   Icon: ScanBarcode, gradient: 'linear-gradient(135deg, #f97316, #ea580c)' },
+  { key: 'label',   label: 'Label',  Icon: ScanLine,    gradient: 'linear-gradient(135deg, #a855f7, #9333ea)' },
 ];
+
+// iOS system grouped palette. Dark uses the elevated tier (#1c1c1e / #2c2c2e)
+// because the app background is already near-black.
+const PALETTE = {
+  light: { sheet: '#f2f2f7', tile: '#ffffff', text: '#000000', grab: 'rgba(60,60,67,0.16)' },
+  dark:  { sheet: '#1c1c1e', tile: '#2c2c2e', text: '#ffffff', grab: 'rgba(235,235,245,0.18)' },
+};
 
 // iOS sheet easing, same curve openNutrition's Sheet uses.
 const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
@@ -118,6 +128,7 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
 
   const translate = offset === null ? 'translateY(100%)' : `translateY(${offset}px)`;
   const scrimOpacity = !open || offset === null ? 0 : Math.max(0, 1 - offset / 400);
+  const c = document.documentElement.classList.contains('dark') ? PALETTE.dark : PALETTE.light;
 
   return createPortal(
     <div
@@ -142,8 +153,12 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
 
       <div
         ref={sheetRef}
-        className="relative w-full max-w-[640px] rounded-t-[22px] bg-[#f2f2f7] dark:bg-[#0e0e10]"
+        className="relative w-full"
         style={{
+          maxWidth: 640,
+          borderTopLeftRadius: 22,
+          borderTopRightRadius: 22,
+          background: c.sheet,
           padding: '8px 18px calc(20px + env(safe-area-inset-bottom, 0px))',
           transform: translate,
           transition: dragging ? 'none' : `transform ${durationMs}ms ${EASE}`,
@@ -154,12 +169,9 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
         onTouchEnd={onTouchEnd}
         onTouchCancel={onTouchEnd}
       >
-        <div
-          className="h-[5px] w-9 rounded-full bg-[rgba(60,60,67,0.16)] dark:bg-[rgba(235,235,245,0.18)]"
-          style={{ margin: '6px auto 14px' }}
-        />
+        <div style={{ width: 36, height: 5, borderRadius: 99, background: c.grab, margin: '6px auto 14px' }} />
 
-        <h3 className="mb-3 text-[17px] font-semibold text-black dark:text-white">Add Food</h3>
+        <h3 className="mb-3 font-semibold" style={{ fontSize: 17, color: c.text }}>Add Food</h3>
 
         <div className="grid grid-cols-3 gap-2.5">
           {ACTIONS.map(({ key, label, Icon, gradient }) => (
@@ -167,12 +179,16 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
               key={key}
               type="button"
               onClick={() => { onPick(key); onClose(); }}
-              className="flex flex-col items-center gap-2 rounded-2xl bg-white dark:bg-[#1c1c1e] py-4 transition-transform active:scale-95"
+              className="flex flex-col items-center gap-2 py-4 transition-transform active:scale-95"
+              style={{ background: c.tile, borderRadius: 16 }}
             >
-              <span className={`flex h-12 w-12 items-center justify-center rounded-[14px] bg-gradient-to-br ${gradient}`}>
-                <Icon className="h-6 w-6 text-white" />
+              <span
+                className="flex items-center justify-center"
+                style={{ width: 48, height: 48, borderRadius: 14, background: gradient }}
+              >
+                <Icon className="h-6 w-6" style={{ color: '#ffffff' }} />
               </span>
-              <span className="text-[13px] font-medium text-black dark:text-white">{label}</span>
+              <span className="font-medium" style={{ fontSize: 13, color: c.text }}>{label}</span>
             </button>
           ))}
         </div>

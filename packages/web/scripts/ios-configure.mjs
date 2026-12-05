@@ -445,6 +445,16 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
 
+    // Prefer the multi-lens virtual camera: the plain wide lens on Pro iPhones
+    // can't focus closer than ~20cm, which is where barcodes usually are.
+    private static func backCamera() -> AVCaptureDevice? {
+        let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInWideAngleCamera]
+        for type in types {
+            if let device = AVCaptureDevice.default(type, for: .video, position: .back) { return device }
+        }
+        return AVCaptureDevice.default(for: .video)
+    }
+
     override var prefersStatusBarHidden: Bool { false }
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
@@ -454,14 +464,14 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
         super.viewDidLoad()
         view.backgroundColor = .black
 
-        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) ?? AVCaptureDevice.default(for: .video),
+        guard let camera = Self.backCamera(),
               let input = try? AVCaptureDeviceInput(device: camera), session.canAddInput(input)
         else {
             failure = "camera not available"
             return
         }
         session.beginConfiguration()
-        session.sessionPreset = .hd1280x720
+        session.sessionPreset = session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .hd1280x720
         session.addInput(input)
         let output = AVCaptureMetadataOutput()
         guard session.canAddOutput(output) else {
@@ -478,9 +488,16 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
         if formats.contains("UPC_E") { types.append(.upce) }
         output.metadataObjectTypes = types.filter { output.availableMetadataObjectTypes.contains($0) }
         session.commitConfiguration()
-        // Lock autofocus to near range — food barcodes are usually close up.
         if (try? camera.lockForConfiguration()) != nil {
+            if camera.isFocusModeSupported(.continuousAutoFocus) { camera.focusMode = .continuousAutoFocus }
+            if camera.isFocusPointOfInterestSupported { camera.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5) }
             if camera.isAutoFocusRangeRestrictionSupported { camera.autoFocusRangeRestriction = .near }
+            // Virtual multi-lens cameras start on the ultra-wide (zoom 1.0). Zoom to
+            // the wide lens for Camera-app framing; the system still switches to the
+            // ultra-wide (macro) when the code is closer than the wide lens can focus.
+            if let wide = camera.virtualDeviceSwitchOverVideoZoomFactors.first {
+                camera.videoZoomFactor = CGFloat(truncating: wide)
+            }
             camera.unlockForConfiguration()
         }
 

@@ -57,27 +57,57 @@ export function setRefreshToken(token: string | null) {
   }
 }
 
-async function refreshAccessToken(): Promise<string | null> {
-  const refreshToken = getRefreshToken();
-  if (!refreshToken) return null;
+/**
+ * Result of renewing the session:
+ *  - ok: new tokens stored
+ *  - invalid: the server rejected the refresh token (really logged out)
+ *  - unreachable: network down, timeout or server error; the stored token
+ *    is kept so the next attempt can still succeed
+ */
+export type RefreshResult = 'ok' | 'invalid' | 'unreachable';
+
+let refreshing: Promise<RefreshResult> | null = null;
+
+/**
+ * Renew the session with the stored refresh token. Concurrent callers share
+ * one request: refresh tokens rotate on use, so parallel refreshes with the
+ * same token would see all but the first rejected (which used to wipe the
+ * new token and sign the user out).
+ */
+export function refreshSession(): Promise<RefreshResult> {
+  if (!refreshing) {
+    refreshing = doRefresh().finally(() => {
+      refreshing = null;
+    });
+  }
+  return refreshing;
+}
+
+async function doRefresh(): Promise<RefreshResult> {
+  const sent = getRefreshToken();
+  if (!sent) return 'invalid';
+  let res: Response;
   try {
-    const baseUrl = getApiUrl();
-    const res = await fetch(`${baseUrl}/auth/refresh`, {
+    res = await fetch(`${getApiUrl()}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
+      body: JSON.stringify({ refreshToken: sent }),
+      signal: AbortSignal.timeout(15_000),
     });
-    if (!res.ok) {
-      setRefreshToken(null);
-      return null;
-    }
-    const data = await res.json();
-    setAccessToken(data.data.accessToken);
-    setRefreshToken(data.data.refreshToken);
-    return data.data.accessToken;
   } catch {
-    return null;
+    return 'unreachable';
   }
+  if (res.status === 401 || res.status === 403) {
+    // Only forget the token if it wasn't replaced in the meantime.
+    if (getRefreshToken() === sent) setRefreshToken(null);
+    return 'invalid';
+  }
+  if (!res.ok) return 'unreachable';
+  const data = await res.json().catch(() => null);
+  if (!data?.data?.accessToken || !data?.data?.refreshToken) return 'unreachable';
+  setAccessToken(data.data.accessToken);
+  setRefreshToken(data.data.refreshToken);
+  return 'ok';
 }
 
 export async function apiFetch<T>(
@@ -121,7 +151,7 @@ export async function apiFetch<T>(
 
   // If 401, try refreshing the token
   if (res.status === 401 && accessToken) {
-    const newToken = await refreshAccessToken();
+    const newToken = (await refreshSession()) === 'ok' ? getAccessToken() : null;
     if (newToken) {
       headers['Authorization'] = `Bearer ${newToken}`;
       try {

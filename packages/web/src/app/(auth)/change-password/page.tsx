@@ -59,6 +59,7 @@ export default function ChangePasswordPage() {
         <Input
           label="Current Password"
           type="password"
+          autoComplete="current-password"
           value={currentPassword}
           onChange={(e) => setCurrentPassword(e.target.value)}
           placeholder="Enter temporary password"
@@ -67,6 +68,7 @@ export default function ChangePasswordPage() {
         <Input
           label="New Password"
           type="password"
+          autoComplete="new-password"
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           placeholder="Min 8 characters"
@@ -75,6 +77,7 @@ export default function ChangePasswordPage() {
         <Input
           label="Confirm New Password"
           type="password"
+          autoComplete="new-password"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
           placeholder="Re-enter new password"

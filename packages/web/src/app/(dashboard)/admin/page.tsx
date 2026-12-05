@@ -301,6 +301,7 @@ function UsersTab() {
               label="Password"
               type="password"
               value={createPassword}
+              autoComplete="off"
               onChange={(e) => setCreatePassword(e.target.value)}
               placeholder="Min 8 characters"
               required
@@ -1205,6 +1206,7 @@ function SsoTab() {
                 label="Client Secret"
                 type="password"
                 value={formClientSecret}
+              autoComplete="off"
                 onChange={(e) => setFormClientSecret(e.target.value)}
                 placeholder="your-client-secret"
               />
@@ -1466,6 +1468,7 @@ function SettingsTab() {
           <div className="flex gap-2">
             <Input
               type="password"
+              autoComplete="off"
               placeholder={usdaApiKeySet ? 'Enter new key to replace...' : 'Paste your USDA API key...'}
               value={usdaKey}
               onChange={(e) => setUsdaKey(e.target.value)}

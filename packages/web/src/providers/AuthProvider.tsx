@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
-import { apiFetch, setAccessToken, setRefreshToken, getRefreshToken } from '@/lib/api-client';
+import { ApiError, apiFetch, setAccessToken, setRefreshToken, getRefreshToken, refreshSession } from '@/lib/api-client';
 import type { User } from '@macrotracker/shared';
 
 interface AuthTokens {
@@ -22,6 +22,10 @@ interface AuthContextType {
   register: (email: string, password: string, displayName?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  /** Signed in on this device, but the server couldn't be reached to resume. */
+  connectionError: boolean;
+  /** Try resuming the session again after a connection error. */
+  retrySession: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -30,41 +34,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const [connectionError, setConnectionError] = useState(false);
+
+  // Only a 401 means the session is really gone; a network error or a server
+  // restart must not sign the user out.
   const refreshUser = useCallback(async () => {
     try {
       const res = await apiFetch<{ data: User }>('/users/me');
       setUser(res.data);
-    } catch {
-      setUser(null);
-      setAccessToken(null);
-      setRefreshToken(null);
+      setConnectionError(false);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setUser(null);
+        setAccessToken(null);
+        setRefreshToken(null);
+      } else {
+        setConnectionError(true);
+      }
     }
   }, []);
 
-  useEffect(() => {
-    // Try to refresh token on mount if we have a stored refresh token
-    (async () => {
-      const storedRefreshToken = getRefreshToken();
-      if (!storedRefreshToken) {
-        setIsLoading(false);
+  // Resume the session from the stored refresh token. Retries a few times
+  // when the server can't be reached (the app often relaunches before the
+  // network is back, or while the server is redeploying) and keeps the token
+  // either way; only a rejected token signs the user out.
+  const resumeSession = useCallback(async () => {
+    if (!getRefreshToken()) return;
+    const waits = [0, 1000, 2500, 5000];
+    for (const wait of waits) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      const result = await refreshSession();
+      if (result === 'ok') {
+        await refreshUser();
         return;
       }
-      try {
-        const res = await apiFetch<{ data: AuthTokens }>('/auth/refresh', {
-          method: 'POST',
-          body: JSON.stringify({ refreshToken: storedRefreshToken }),
-        });
-        setAccessToken(res.data.accessToken);
-        setRefreshToken(res.data.refreshToken);
-        await refreshUser();
-      } catch {
-        // Invalid or expired refresh token
-        setRefreshToken(null);
-      } finally {
-        setIsLoading(false);
+      if (result === 'invalid') {
+        setConnectionError(false);
+        return;
       }
-    })();
+    }
+    setConnectionError(true);
   }, [refreshUser]);
+
+  useEffect(() => {
+    resumeSession().finally(() => setIsLoading(false));
+  }, [resumeSession]);
+
+  const retrySession = useCallback(async () => {
+    setIsLoading(true);
+    setConnectionError(false);
+    await resumeSession();
+    setIsLoading(false);
+  }, [resumeSession]);
 
   const login = async (email: string, password: string, rememberMe?: boolean): Promise<LoginResult> => {
     const res = await apiFetch<{ data: AuthTokens }>('/auth/login', {
@@ -114,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, loginWithTokens, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, isLoading, login, loginWithTokens, register, logout, refreshUser, connectionError, retrySession }}>
       {children}
     </AuthContext.Provider>
   );

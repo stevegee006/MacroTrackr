@@ -98,6 +98,9 @@ export default function RegisterPage() {
         <Input
           label="Email"
           type="email"
+          name="email"
+          autoComplete="username"
+          autoCapitalize="none"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
@@ -108,6 +111,8 @@ export default function RegisterPage() {
           <div className="relative">
             <input
               id="reg-password"
+              name="new-password"
+              autoComplete="new-password"
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -130,6 +135,8 @@ export default function RegisterPage() {
           <div className="relative">
             <input
               id="reg-confirm"
+              name="confirm-password"
+              autoComplete="new-password"
               type={showConfirm ? 'text' : 'password'}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}

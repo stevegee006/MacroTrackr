@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
 import { getApiUrl } from '@/lib/api-client';
 import { startAuthentication } from '@simplewebauthn/browser';
-import { Eye, EyeOff } from 'lucide-react';
+import { usePasskeysSupported } from '@/lib/passkeys';
+import { Eye, EyeOff, KeyRound } from 'lucide-react';
 
 interface SsoProviderInfo {
   id: string;
@@ -36,6 +37,11 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [authProviders, setAuthProviders] = useState<string[]>(['LOCAL']);
+  // Until /auth/providers answers we don't know whether passkeys are on, so
+  // the sign-in options wait rather than flash the wrong layout.
+  const [providersLoaded, setProvidersLoaded] = useState(false);
+  const [withPassword, setWithPassword] = useState(false);
+  const passkeysSupported = usePasskeysSupported();
   const [ssoProviders, setSsoProviders] = useState<SsoProviderInfo[]>([]);
   const [signupsEnabled, setSignupsEnabled] = useState(true);
 
@@ -50,7 +56,8 @@ export default function LoginPage() {
       })
       .catch(() => {
         // Default to LOCAL only if fetch fails
-      });
+      })
+      .finally(() => setProvidersLoaded(true));
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -107,9 +114,8 @@ export default function LoginPage() {
       await loginWithTokens(tokens.accessToken, tokens.refreshToken);
       router.push('/dashboard');
     } catch (err: any) {
-      if (err.name === 'NotAllowedError') {
-        setError('Passkey authentication was cancelled');
-      } else {
+      // Closing the prompt isn't worth an error message.
+      if (err.name !== 'NotAllowedError' && err.name !== 'AbortError') {
         setError(err.message || 'Passkey authentication failed');
       }
     } finally {
@@ -119,8 +125,10 @@ export default function LoginPage() {
 
   const apiBaseUrl = getApiUrl();
   const hasOAuthProviders = authProviders.includes('GOOGLE') || ssoProviders.length > 0;
-  const hasPasskey = authProviders.includes('PASSKEY');
-  const hasAlternateProviders = hasOAuthProviders || hasPasskey;
+  // Passkey first, like openNutrition; email and password is the fallback,
+  // and the only way in the iOS app (see lib/passkeys).
+  const passkeyFirst = authProviders.includes('PASSKEY') && passkeysSupported;
+  const showPasswordForm = withPassword || !passkeyFirst;
 
   return (
     <Card className="p-8">
@@ -132,10 +140,43 @@ export default function LoginPage() {
         </h1>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      {!providersLoaded ? (
+        <div className="h-48" aria-hidden />
+      ) : (
+      <>
+      {passkeyFirst && (
+        <div>
+          <Button type="button" onClick={handlePasskeyLogin} isLoading={passkeyLoading} className="w-full">
+            <KeyRound className="mr-2 h-4 w-4" aria-hidden />
+            Sign in with a passkey
+          </Button>
+          <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">
+            Face ID, fingerprint or screen lock. No password to remember.
+          </p>
+          {error && !showPasswordForm && <p className="mt-3 text-center text-sm text-red-600">{error}</p>}
+          {!showPasswordForm && (
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setWithPassword(true);
+              }}
+              className="mt-5 block w-full text-center text-sm font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+            >
+              Sign in with email and password
+            </button>
+          )}
+        </div>
+      )}
+
+      {showPasswordForm && (
+      <form onSubmit={handleSubmit} className={`space-y-4 ${passkeyFirst ? 'mt-6' : ''}`}>
         <Input
           label="Email"
           type="email"
+          name="email"
+          autoComplete="username webauthn"
+          autoCapitalize="none"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
@@ -146,6 +187,8 @@ export default function LoginPage() {
           <div className="relative">
             <input
               id="login-password"
+              name="password"
+              autoComplete="current-password"
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -175,12 +218,13 @@ export default function LoginPage() {
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
-        <Button type="submit" isLoading={isLoading} className="w-full">
+        <Button type="submit" isLoading={isLoading} variant={passkeyFirst ? 'secondary' : undefined} className="w-full">
           Sign In
         </Button>
       </form>
+      )}
 
-      {hasAlternateProviders && (
+      {hasOAuthProviders && (
         <div className="mt-6">
           <div className="relative">
             <div className="absolute inset-0 flex items-center">
@@ -194,20 +238,6 @@ export default function LoginPage() {
           </div>
 
           <div className="mt-4 space-y-2">
-            {hasPasskey && (
-              <button
-                type="button"
-                onClick={handlePasskeyLogin}
-                disabled={passkeyLoading}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 transition-colors dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 disabled:opacity-50"
-              >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M7.864 4.243A7.5 7.5 0 0119.5 10.5c0 2.92-.556 5.709-1.568 8.268M5.742 6.364A7.465 7.465 0 004.5 10.5a7.464 7.464 0 01-1.15 3.993m1.989 3.559A11.209 11.209 0 008.25 10.5a3.75 3.75 0 117.5 0c0 .527-.021 1.049-.064 1.565M12 10.5a14.94 14.94 0 01-3.6 9.75m6.633-4.596a18.666 18.666 0 01-2.485 5.33" />
-                </svg>
-                {passkeyLoading ? 'Authenticating...' : 'Sign in with Passkey'}
-              </button>
-            )}
-
             {authProviders.includes('GOOGLE') && (
               <button
                 type="button"
@@ -251,6 +281,8 @@ export default function LoginPage() {
             ))}
           </div>
         </div>
+      )}
+      </>
       )}
 
       {signupsEnabled && (

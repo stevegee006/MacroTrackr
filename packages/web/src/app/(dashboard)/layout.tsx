@@ -12,16 +12,25 @@ import { TrackProvider } from '@/components/track/TrackProvider';
 import { useHealthBodySync } from '@/hooks/useHealthKit';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, connectionError, retrySession } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const tutorial = useTutorial();
 
   useEffect(() => {
-    if (!isLoading && !user) {
+    // A connection error keeps the stored session: show Retry, not login.
+    if (!isLoading && !user && !connectionError) {
       router.replace('/login');
     }
-  }, [user, isLoading, router]);
+  }, [user, isLoading, connectionError, router]);
+
+  // Retry by itself when the device comes back online.
+  useEffect(() => {
+    if (!connectionError || user) return;
+    const onOnline = () => void retrySession();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [connectionError, user, retrySession]);
 
   // Scroll to top on route change to prevent stale scroll position.
   // WKWebView can open a page with a non-zero contentOffset after its own
@@ -55,6 +64,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return (
       <div className="fixed inset-0 flex items-center justify-center pointer-events-none">
         <Spinner />
+      </div>
+    );
+  }
+
+  if (!user && connectionError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-8 text-center">
+        <p className="text-lg font-semibold">Can&apos;t reach the server</p>
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          You&apos;re still signed in. Check your connection and try again.
+        </p>
+        <button
+          type="button"
+          onClick={() => void retrySession()}
+          className="min-h-[48px] rounded-2xl bg-emerald-500 px-6 text-[15px] font-bold text-gray-950 active:scale-95"
+        >
+          Try again
+        </button>
       </div>
     );
   }

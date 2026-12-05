@@ -16,6 +16,7 @@ import { ACTIVITY_LABELS, GOAL_LABELS, MEAL_TYPE_LABELS } from '@macrotracker/sh
 import type { UserProfile, UserSettings, MealType, AiProvider } from '@macrotracker/shared';
 import Link from 'next/link';
 import { startRegistration } from '@simplewebauthn/browser';
+import { usePasskeysSupported } from '@/lib/passkeys';
 import { Activity, Camera, GraduationCap, HelpCircle, MessageSquare, Ruler, Shield, Settings, Trash2, ExternalLink, User, X } from 'lucide-react';
 import { compressImage } from '@/lib/image-utils';
 import { getApiUrl, getAccessToken } from '@/lib/api-client';
@@ -398,10 +399,15 @@ function BiometricsTab() {
 function SecurityTab() {
   return (
     <div className="space-y-6">
-      <PasskeyCard />
+      <PasskeySection />
       <ChangePasswordCard />
     </div>
   );
+}
+
+/** Passkeys are managed in a browser; the iOS app can't use them (see lib/passkeys). */
+function PasskeySection() {
+  return usePasskeysSupported() ? <PasskeyCard /> : null;
 }
 
 interface PasskeyInfo {
@@ -585,6 +591,7 @@ function ChangePasswordCard() {
         <Input
           label="Current Password"
           type="password"
+          autoComplete="current-password"
           value={currentPassword}
           onChange={(e) => setCurrentPassword(e.target.value)}
           required
@@ -592,6 +599,7 @@ function ChangePasswordCard() {
         <Input
           label="New Password"
           type="password"
+          autoComplete="new-password"
           value={newPassword}
           onChange={(e) => setNewPassword(e.target.value)}
           required
@@ -599,6 +607,7 @@ function ChangePasswordCard() {
         <Input
           label="Confirm New Password"
           type="password"
+          autoComplete="new-password"
           value={confirmPassword}
           onChange={(e) => setConfirmPassword(e.target.value)}
           required
@@ -841,6 +850,7 @@ function SettingsTab() {
                 placeholder={data?.data.hasOpenaiKey ? 'Enter new key to replace' : 'sk-...'}
                 type="password"
                 value={openaiKey}
+                autoComplete="off"
                 onChange={(e) => setOpenaiKey(e.target.value)}
                 className="flex-1"
               />
@@ -861,6 +871,7 @@ function SettingsTab() {
                 placeholder={data?.data.hasAnthropicKey ? 'Enter new key to replace' : 'sk-ant-...'}
                 type="password"
                 value={anthropicKey}
+                autoComplete="off"
                 onChange={(e) => setAnthropicKey(e.target.value)}
                 className="flex-1"
               />
@@ -881,6 +892,7 @@ function SettingsTab() {
                 placeholder={data?.data.hasGeminiKey ? 'Enter new key to replace' : 'AI...'}
                 type="password"
                 value={geminiKey}
+                autoComplete="off"
                 onChange={(e) => setGeminiKey(e.target.value)}
                 className="flex-1"
               />
@@ -975,6 +987,7 @@ function SettingsTab() {
             placeholder={data?.data.hasMealieConfig ? 'Enter new key to replace' : 'API key from Mealie'}
             type="password"
             value={mealieApiKey}
+                autoComplete="off"
             onChange={(e) => setMealieApiKey(e.target.value)}
           />
           <Button

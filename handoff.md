@@ -1219,9 +1219,13 @@ because the *reasons* are not in the diffs — the what is in `git log`.
 
 ### iOS app (`main`, as of 2026-12-05)
 
-On TestFlight (internal). Build **1.0.2 (4)** (from `main` at 39ade24, uploaded
-2026-12-05) is current: everything in 1.0.2 (3) plus the single-column layout
-change (no visible change on a phone). 1.0.2 (3) had everything in 1.0.2 (2)
+On TestFlight (internal). Build **1.0.2 (5)** (from `main` at 00824dd, uploaded
+2026-12-05) is current: UX redesign Phase 1 (Track button and Track sheet,
+quick add, favorites, recent foods), scanner straight to camera with ✕ back
+to the Track sheet, 65% sheet height, and the fixed Track header (no rows
+showing through on iOS). All confirmed on device. 1.0.2 (4) (39ade24) was
+1.0.2 (3) plus the single-column layout change (no visible change on a
+phone). 1.0.2 (3) had everything in 1.0.2 (2)
 (torch, #418 fix, shortcut fix, log cleanup) plus the native-only launch
 splash and the restored safe-area top padding (#67). **Merged into `main` 2026-12-05; the Mac now builds from `main`.**
 Deployed to Portainer the same day and confirmed live: no splash on web,
@@ -1329,8 +1333,8 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time. Build 4
-    uploaded 2026-12-05; the next upload is Build 5.
+M7. Remaining TestFlight builds: bump the Build number each time. Build 5
+    uploaded 2026-12-05; the next upload is Build 6.
 
 ### Web / backend
 

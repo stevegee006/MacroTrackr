@@ -43,3 +43,34 @@ export function defaultMealForTime(date: Date = new Date(), timeZone?: string | 
 
 /** Order meals appear in through the day (for "next meal" and grouping). */
 export const MEAL_ORDER: MealType[] = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK'];
+
+/**
+ * The meal for the Dashboard's "+ Add to {meal}" row: the one after the
+ * latest meal that has entries (Snack stays Snack). With nothing logged it
+ * is `fallback` (the time-of-day default for today, Breakfast otherwise).
+ */
+export function nextMealAfter(loggedMeals: Iterable<MealType>, fallback: MealType = 'BREAKFAST'): MealType {
+  let last = -1;
+  for (const m of loggedMeals) last = Math.max(last, MEAL_ORDER.indexOf(m));
+  if (last < 0) return fallback;
+  return MEAL_ORDER[Math.min(last + 1, MEAL_ORDER.length - 1)];
+}
+
+/** `date` as YYYY-MM-DD in `timeZone` (device local time if missing or invalid). */
+export function dateInZone(date: Date, timeZone?: string | null): string {
+  if (timeZone) {
+    try {
+      // en-CA formats as YYYY-MM-DD.
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(date);
+    } catch {
+      // Unknown timezone string: fall through to local time.
+    }
+  }
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}

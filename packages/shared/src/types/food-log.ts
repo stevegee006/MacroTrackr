@@ -30,6 +30,17 @@ export interface DailySummary {
   entries: number;
 }
 
+/**
+ * One day in GET /food-log/range. `targets` is what the target was that day:
+ * the stored snapshot for past days, the current target for today onwards.
+ */
+export interface DayTotals {
+  date: string;
+  totals: MacroTotals;
+  targets: MacroTotals;
+  entries: number;
+}
+
 export interface MacroTotals {
   calories: number;
   proteinG: number;

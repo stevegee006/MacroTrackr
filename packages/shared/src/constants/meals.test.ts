@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultMealForTime, minutesInZone } from './meals.js';
+import { dateInZone, defaultMealForTime, minutesInZone, nextMealAfter } from './meals.js';
 
 function at(h: number, m: number) {
   const d = new Date(2026, 11, 5, h, m);
@@ -33,5 +33,34 @@ describe('defaultMealForTime with a timezone', () => {
 
   it('falls back to device time for an unknown zone', () => {
     expect(minutesInZone(instant, 'Not/AZone')).toBe(instant.getHours() * 60 + instant.getMinutes());
+  });
+});
+
+describe('nextMealAfter', () => {
+  it('uses the fallback when nothing is logged', () => {
+    expect(nextMealAfter([], 'LUNCH')).toBe('LUNCH');
+    expect(nextMealAfter([])).toBe('BREAKFAST');
+  });
+  it('is the meal after the latest logged meal', () => {
+    expect(nextMealAfter(['BREAKFAST'])).toBe('LUNCH');
+    expect(nextMealAfter(['LUNCH', 'BREAKFAST'])).toBe('DINNER');
+    expect(nextMealAfter(['DINNER'])).toBe('SNACK');
+  });
+  it('stays on Snack after Snack', () => {
+    expect(nextMealAfter(['BREAKFAST', 'SNACK'])).toBe('SNACK');
+  });
+});
+
+describe('dateInZone', () => {
+  // 2026-12-06 03:30 UTC is still Dec 5 in Denver (UTC-7).
+  const instant = new Date(Date.UTC(2026, 11, 6, 3, 30));
+  it('uses the given timezone', () => {
+    expect(dateInZone(instant, 'America/Denver')).toBe('2026-12-05');
+    expect(dateInZone(instant, 'UTC')).toBe('2026-12-06');
+  });
+  it('falls back to local time for a bad zone', () => {
+    const local = new Date(2026, 0, 2, 12, 0);
+    expect(dateInZone(local, 'Not/AZone')).toBe('2026-01-02');
+    expect(dateInZone(local, null)).toBe('2026-01-02');
   });
 });

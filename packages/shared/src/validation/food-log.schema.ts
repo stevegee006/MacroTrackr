@@ -52,6 +52,15 @@ export const foodLogRangeSchema = z.object({
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
+/** POST /food-log/copy: copy every entry on `fromDate` to `toDate`. */
+export const copyDaySchema = z
+  .object({
+    fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  })
+  .refine((v) => v.fromDate !== v.toDate, { message: 'Pick a different day to copy from' });
+
+export type CopyDayInput = z.infer<typeof copyDaySchema>;
 export type CreateFoodLogInput = z.infer<typeof createFoodLogSchema>;
 export type CreateQuickFoodLogInput = z.infer<typeof createQuickFoodLogSchema>;
 export type UpdateFoodLogInput = z.infer<typeof updateFoodLogSchema>;

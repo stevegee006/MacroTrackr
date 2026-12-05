@@ -13,6 +13,7 @@ export * from './constants/goals.js';
 export * from './constants/macros.js';
 export * from './constants/meals.js';
 export * from './constants/food-log.js';
+export * from './constants/adherence.js';
 
 // Validation schemas
 export * from './validation/user.schema.js';

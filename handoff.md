@@ -1259,9 +1259,14 @@ because the *reasons* are not in the diffs — the what is in `git log`.
 
 ### iOS app (`main`, as of 2026-12-05)
 
-On TestFlight (internal). Build **1.0.2 (6)** (from `main` at 5ce8ede, uploaded
-2026-12-05) is current: everything in 1.0.2 (5) plus Track-themed Label, AI
-and Manual screens and a fade under the Track header. 1.0.2 (5) (00824dd) had
+On TestFlight (internal). Build **1.0.2 (7)** (from `main` at 994b546, uploaded
+2026-12-05) is current: UX redesign Phase 2 (Dashboard replaces Home and Log,
+week strip and month calendar with per-day rings and animated swipe, copy day,
+daily target snapshots, edit / swipe-delete with Undo), Apple Health burn for
+any day (new native `getActiveEnergyForDay`), and the Track sheet fade done
+with a mask. Needs the API redeployed (daily_targets migration). Confirmed
+on device 2026-12-05. 1.0.2 (6) (5ce8ede) added Track-themed Label, AI and
+Manual screens and a fade under the Track header. 1.0.2 (5) (00824dd) had
 UX redesign Phase 1 (Track button and Track sheet,
 quick add, favorites, recent foods), scanner straight to camera with ✕ back
 to the Track sheet, 65% sheet height, and the fixed Track header (no rows
@@ -1375,8 +1380,8 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time. Build 6
-    uploaded 2026-12-05; the next upload is Build 7.
+M7. Remaining TestFlight builds: bump the Build number each time. Build 7
+    uploaded 2026-12-05; the next upload is Build 8.
 
 ### Web / backend
 

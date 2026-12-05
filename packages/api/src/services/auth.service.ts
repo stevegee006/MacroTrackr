@@ -7,6 +7,7 @@ import { env } from '../config/env.js';
 
 const REFRESH_TOKEN_TTL = 7 * 24 * 60 * 60; // 7 days in seconds
 const REFRESH_TOKEN_TTL_REMEMBER = 30 * 24 * 60 * 60; // 30 days in seconds
+const ROTATION_GRACE_SECONDS = 30;
 
 export async function registerUser(
   fastify: FastifyInstance,
@@ -101,13 +102,18 @@ export async function changePassword(
 
 export async function refreshTokens(fastify: FastifyInstance, refreshToken: string) {
   const tokenHash = hashToken(refreshToken);
-  const userId = await fastify.redis.get(`refresh:${tokenHash}`);
-  if (!userId) {
+  const stored = await fastify.redis.get(`refresh:${tokenHash}`);
+  if (!stored) {
     throw new UnauthorizedError('Invalid or expired refresh token');
   }
+  // Value is "<userId>" or "<userId>:remember" (Keep me logged in).
+  const [userId, flag] = stored.split(':');
+  const rememberMe = flag === 'remember';
 
-  // Rotate: delete old token
-  await fastify.redis.del(`refresh:${tokenHash}`);
+  // Rotate: the old token stops working after a short grace period, so a
+  // request racing this one (another tab, a retry after a dropped
+  // response) still succeeds instead of signing the user out.
+  await fastify.redis.expire(`refresh:${tokenHash}`, ROTATION_GRACE_SECONDS, 'LT');
 
   const user = await fastify.prisma.user.findUnique({
     where: { id: userId },
@@ -131,7 +137,7 @@ export async function refreshTokens(fastify: FastifyInstance, refreshToken: stri
     }
   }
 
-  return generateTokens(fastify, user.id, user.email, isAdmin);
+  return generateTokens(fastify, user.id, user.email, isAdmin, rememberMe);
 }
 
 export async function logoutUser(fastify: FastifyInstance, refreshToken: string) {
@@ -194,7 +200,7 @@ async function generateTokens(fastify: FastifyInstance, userId: string, email: s
   const ttl = rememberMe ? REFRESH_TOKEN_TTL_REMEMBER : REFRESH_TOKEN_TTL;
   const refreshToken = crypto.randomBytes(48).toString('hex');
   const tokenHash = hashToken(refreshToken);
-  await fastify.redis.set(`refresh:${tokenHash}`, userId, 'EX', ttl);
+  await fastify.redis.set(`refresh:${tokenHash}`, rememberMe ? `${userId}:remember` : userId, 'EX', ttl);
 
   return { accessToken, refreshToken };
 }

@@ -163,6 +163,7 @@ export function Sheet({ open, onClose, label, header, children, size = 'auto' }:
 
   return createPortal(
     <div
+      data-sheet
       className="fixed inset-0 z-[9999] flex items-end justify-center"
       style={{ transform: 'translateZ(0)' }}
     >

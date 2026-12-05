@@ -964,7 +964,11 @@ Ordered roughly by damage-per-effort of ignoring them.
     fallback) are **portaled to `document.body`** for this reason. The nav
     still paints above body-level overlays on iOS, so BottomNav fades
     itself out (`opacity: 0`) while the sheet is open, and
-    `body.scanner-active` hides it during a native scan (globals.css).
+    `body.scanner-active` hides the nav **and the Track sheet**
+    (`[data-sheet]`) during a native scan (globals.css). The old selector
+    (`nav.lg\:hidden`) silently stopped matching when the desktop layout
+    change removed `lg:hidden`; check this rule if the nav ever shows over
+    the camera again.
 
 57. **Long-press uses native touch listeners, not React handlers.** React's
     synthetic pointer events were unreliable in WKWebView. `CenterButton`
@@ -987,6 +991,14 @@ Ordered roughly by damage-per-effort of ignoring them.
     .contains('dark')`. If other portaled UI shows the same symptom, suspect
     the same thing. Note: in dark mode the sheet uses iOS's elevated
     `#1c1c1e` — `#0e0e10` (openNutrition's) vanishes against our `#030712`.
+    **Likely real cause (2026-12-05):** the Track sheet hit the same symptom
+    on device, and the Mac's built CSS had none of the new classes
+    (`grep -c grid-cols-5 out/_next/static/css/*.css` gave 0) while a clean
+    build elsewhere had them. Only classes new to that build were missing,
+    so a stale `packages/web/.next` cache on the Mac dropped them. `pnpm
+    build:mobile` now deletes `.next` and `out` first (`clean:mobile`). If
+    device styling looks wrong again, grep the built CSS for a class from
+    the new code before suspecting WebKit.
 
 60. **`@capacitor/preferences` key location (verified in source
     2026-12-05).** Preferences stores keys in `UserDefaults.standard` as

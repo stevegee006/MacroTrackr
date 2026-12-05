@@ -199,7 +199,7 @@ function WebBarcodeScanner({ onScan, onError, autoStart = false }: BarcodeScanne
 
   if (isScanning && mounted) {
     return createPortal(
-      <div className="fixed inset-0 z-[9998] bg-black" style={{ transform: 'translateZ(0)' }}>
+      <div className="fixed inset-0 z-[10001] bg-black" style={{ transform: 'translateZ(0)' }}>
         <style>{`
           #barcode-scanner { position: absolute; inset: 0; overflow: hidden; }
           #barcode-scanner, #barcode-scanner > * {

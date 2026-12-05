@@ -42,8 +42,12 @@
  * UIWindow should cover it at compositor level, but on some devices it
  * still leaks through the WKWebView's composited layer. Toggled by
  * BarcodeScanner.tsx around the native scan call. */
-body.scanner-active nav.lg\:hidden {
-  display: none !important;
+/* While the native barcode scanner is up, hide the composited web layers
+   (the bottom nav and the Track sheet both use translateZ(0)); on device they
+   can paint above the native camera screen. See handoff #56. */
+body.scanner-active nav,
+body.scanner-active [data-sheet] {
+  visibility: hidden !important;
 }
 
 

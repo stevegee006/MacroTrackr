@@ -192,7 +192,7 @@ export function Sheet({ open, onClose, label, header, children, size = 'auto' }:
         style={{
           maxWidth: 640,
           maxHeight: maxH,
-          height: size === 'tall' ? `min(88dvh, ${maxH})` : undefined,
+          height: size === 'tall' ? `min(65dvh, ${maxH})` : undefined,
           borderTopLeftRadius: 22,
           borderTopRightRadius: 22,
           background: c.sheet,

@@ -175,7 +175,10 @@ export function TrackContent({
     );
   } else {
     body = (
-      <MethodView method={view.name} onBack={home} onFood={(food) => openServing(food, null, view.name as TrackMethod)} />
+      <MethodView method={view.name} onBack={home} onFood={(food) =>
+          // Back from a scanned food goes to the list, not into the camera again.
+          openServing(food, null, view.name === 'barcode' ? 'home' : (view.name as TrackMethod))
+        } />
     );
   }
 
@@ -427,10 +430,8 @@ function MethodView({
   onBack: () => void;
   onFood: (food: FoodItem) => void;
 }) {
-  const lookup = useMutation({
-    mutationFn: (barcode: string) => apiFetch<{ data: FoodItem }>(`/food/barcode/${barcode}`),
-    onSuccess: (res) => onFood(res.data),
-  });
+  if (method === 'barcode') return <BarcodeView onBack={onBack} onFood={onFood} />;
+
   const titles = { barcode: 'Scan barcode', label: 'Scan nutrition label', ai: 'Describe it to AI', manual: 'Enter manually' };
 
   return (
@@ -443,20 +444,63 @@ function MethodView({
         <ChevronLeft className="h-5 w-5" aria-hidden /> Back
       </button>
       <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">{titles[method]}</h3>
-      {method === 'barcode' && (
-        <>
-          <BarcodeScanner onScan={(code) => lookup.mutate(code)} autoStart />
-          {lookup.isPending && <div className="flex justify-center py-4"><Spinner /></div>}
-          {lookup.isError && (
-            <p role="alert" className="rounded-xl bg-red-950/40 p-3 text-sm text-red-300">
-              {(lookup.error as Error)?.message || 'Product not found. Try a different barcode.'}
-            </p>
-          )}
-        </>
-      )}
       {method === 'label' && <LabelScanner onResult={onFood} />}
       {method === 'ai' && <AIFoodEstimateForm onResult={onFood} />}
       {method === 'manual' && <ManualFoodForm onResult={onFood} />}
     </div>
   );
+}
+
+/**
+ * Scan opens the camera straight away: no intermediate page. Closing the
+ * camera (✕) returns to the Track list; a scan looks the barcode up and goes
+ * to the serving step. Only the lookup and its errors are shown here.
+ */
+function BarcodeView({ onBack, onFood }: { onBack: () => void; onFood: (food: FoodItem) => void }) {
+  // Bumped by "Scan again" to remount the scanner and reopen the camera.
+  const [attempt, setAttempt] = useState(0);
+  const lookup = useMutation({
+    mutationFn: (barcode: string) => apiFetch<{ data: FoodItem }>(`/food/barcode/${barcode}`),
+    onSuccess: (res) => onFood(res.data),
+  });
+
+  if (lookup.isPending) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-10 text-gray-600 dark:text-gray-300">
+        <Spinner />
+        <p className="text-sm">Looking up barcode…</p>
+      </div>
+    );
+  }
+
+  if (lookup.isError) {
+    return (
+      <div className="space-y-4 py-4">
+        <p role="alert" className="rounded-xl bg-red-950/40 p-3 text-sm text-red-300">
+          {(lookup.error as Error)?.message || 'Product not found. Try a different barcode.'}
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="min-h-[48px] rounded-2xl border border-gray-300 text-[15px] font-semibold text-gray-800 dark:border-gray-700 dark:text-gray-100"
+          >
+            Back
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              lookup.reset();
+              setAttempt((a) => a + 1);
+            }}
+            className="min-h-[48px] rounded-2xl bg-emerald-500 text-[15px] font-bold text-gray-950"
+          >
+            Scan again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return <BarcodeScanner key={attempt} onScan={(code) => lookup.mutate(code)} onCancel={onBack} />;
 }

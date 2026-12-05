@@ -11,13 +11,17 @@ import {
 
 interface BarcodeScannerProps {
   onScan: (barcode: string) => void;
+  /** The user closed the camera without scanning (✕). */
+  onCancel: () => void;
   onError?: (error: string) => void;
-  // When true, start the scanner immediately on mount. Used when the user
-  // arrives from the quick-action sheet with intent to scan right now.
-  autoStart?: boolean;
 }
 
-// Barcode scanner tile. On a Capacitor-native build the native plugin
+// Opens the camera as soon as it mounts; there is no idle "Start camera"
+// page. It renders nothing while the camera is up (native) or renders the
+// fullscreen overlay (web); the only visible fallback is the camera
+// permission message with a retry button.
+//
+// Barcode scanner. On a Capacitor-native build the native plugin
 // (MacroTrackerBarcodeScannerPlugin.swift) takes over: it presents a
 // fullscreen UIViewController with AVFoundation, so the camera actually
 // fills the screen and the reticle sits over a live preview — not an
@@ -25,7 +29,7 @@ interface BarcodeScannerProps {
 //
 // On web (desktop browsers, Next dev) the native plugin isn't registered,
 // and we fall back to html5-qrcode in a portaled overlay.
-export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeScannerProps) {
+export function BarcodeScanner({ onScan, onCancel, onError }: BarcodeScannerProps) {
   const useNative = isNativeScannerAvailable();
 
   // --- Native path ----------------------------------------------------------
@@ -45,9 +49,9 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
     document.body.classList.add('scanner-active');
     try {
       const result = await scanBarcodeNative();
-      if (result?.code) {
-        onScan(result.code);
-      }
+      // null means the user tapped ✕ (scanBarcodeNative maps "scan canceled").
+      if (result?.code) onScan(result.code);
+      else onCancel();
     } catch (e: any) {
       const msg = String(e?.message ?? e ?? '');
       if (/permission/i.test(msg)) {
@@ -61,50 +65,49 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
     }
   }
 
-  // Auto-open on mount when the user arrived from the quick-action sheet.
-  // Fires once; the `autoStart` prop is derived from the initial query
-  // param and doesn't change.
+  // Open the camera once on mount.
   useEffect(() => {
-    if (useNative && autoStart) {
-      void startNative();
-    }
+    if (useNative) void startNative();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStart, useNative]);
+  }, [useNative]);
 
   if (useNative) {
-    return (
-      <div className="space-y-3">
-        <div className="rounded-2xl bg-gray-50 dark:bg-gray-800 p-6">
-          <div className="flex flex-col items-center gap-4 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 shadow-lg">
-              <ScanBarcode className="h-7 w-7 text-white" />
-            </div>
-            <Button onClick={() => void startNative()} className="min-w-[160px]" disabled={nativeBusy}>
-              {nativeBusy ? 'Scanning…' : 'Start camera'}
-            </Button>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Point the camera at a product barcode.
-            </p>
-          </div>
-        </div>
-
-        {permissionDenied && (
-          <p className="text-sm text-red-600 dark:text-red-400">
-            Camera access was denied. Enable camera permission in Settings → MacroTrackr, then try again.
-          </p>
-        )}
-      </div>
-    );
+    return permissionDenied ? <PermissionDenied onRetry={() => void startNative()} onBack={onCancel} /> : null;
   }
 
-  return <WebBarcodeScanner onScan={onScan} onError={onError} autoStart={autoStart} />;
+  return <WebBarcodeScanner onScan={onScan} onCancel={onCancel} onError={onError} />;
+}
+
+function PermissionDenied({ onRetry, onBack }: { onRetry: () => void; onBack: () => void }) {
+  return (
+    <div className="space-y-3 rounded-2xl bg-gray-50 p-6 text-center dark:bg-gray-800">
+      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-500 shadow-lg">
+        <ScanBarcode className="h-7 w-7 text-white" />
+      </div>
+      <p className="text-sm text-red-600 dark:text-red-400">
+        Camera access was denied. Enable camera permission in Settings → MacroTrackr, then try again.
+      </p>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-h-[48px] rounded-2xl border border-gray-300 text-[15px] font-semibold text-gray-800 dark:border-gray-600 dark:text-gray-100"
+        >
+          Back
+        </button>
+        <Button onClick={onRetry} className="min-h-[48px]">
+          Try again
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 // --- Web fallback -----------------------------------------------------------
 // html5-qrcode + getUserMedia for desktop browsers and Next dev. Portaled
 // to body so the fullscreen overlay escapes the dashboard layout's
 // containing block.
-function WebBarcodeScanner({ onScan, onError, autoStart = false }: BarcodeScannerProps) {
+function WebBarcodeScanner({ onScan, onCancel, onError }: BarcodeScannerProps) {
   const html5QrCodeRef = useRef<any>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
@@ -190,12 +193,11 @@ function WebBarcodeScanner({ onScan, onError, autoStart = false }: BarcodeScanne
     return () => { void stopScanning(); };
   }, []);
 
+  // Open the camera once on mount.
   useEffect(() => {
-    if (autoStart) {
-      void startScanning();
-    }
+    void startScanning();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStart]);
+  }, []);
 
   if (isScanning && mounted) {
     return createPortal(
@@ -219,7 +221,10 @@ function WebBarcodeScanner({ onScan, onError, autoStart = false }: BarcodeScanne
         <button
           type="button"
           aria-label="Close scanner"
-          onClick={() => void stopScanning()}
+          onClick={() => {
+            void stopScanning();
+            onCancel();
+          }}
           className="absolute left-4 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm active:scale-95"
           style={{ top: 'calc(env(safe-area-inset-top, 0px) + 1rem)' }}
         >
@@ -241,27 +246,5 @@ function WebBarcodeScanner({ onScan, onError, autoStart = false }: BarcodeScanne
     );
   }
 
-  return (
-    <div className="space-y-3">
-      <div className="rounded-2xl bg-gray-50 dark:bg-gray-800 p-6">
-        <div className="flex flex-col items-center gap-4 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 shadow-lg">
-            <ScanBarcode className="h-7 w-7 text-white" />
-          </div>
-          <Button onClick={() => void startScanning()} className="min-w-[160px]">
-            Start camera
-          </Button>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Point the camera at a product barcode.
-          </p>
-        </div>
-      </div>
-
-      {permissionDenied && (
-        <p className="text-sm text-red-600 dark:text-red-400">
-          Camera access was denied. Enable camera permission in Settings → MacroTrackr, then try again.
-        </p>
-      )}
-    </div>
-  );
+  return permissionDenied ? <PermissionDenied onRetry={() => void startScanning()} onBack={onCancel} /> : null;
 }

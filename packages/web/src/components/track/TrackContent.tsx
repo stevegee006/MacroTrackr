@@ -176,7 +176,7 @@ export function TrackContent({
     );
   } else {
     body = (
-      <MethodView method={view.name} onBack={home} onFood={(food) =>
+      <MethodView method={view.name} target={target} onBack={home} onAdded={home} onFood={(food) =>
           // Back from a scanned food goes to the list, not into the camera again.
           openServing(food, null, view.name === 'barcode' ? 'home' : (view.name as TrackMethod))
         } />
@@ -424,11 +424,16 @@ function SearchResults({
 /** Scan / Label / AI / Manual: each ends on the serving step. */
 function MethodView({
   method,
+  target,
   onBack,
+  onAdded,
   onFood,
 }: {
   method: Exclude<TrackMethod, 'quick' | 'weight'>;
+  target: LogTarget;
   onBack: () => void;
+  /** Manual saves and logs in one step, then returns home. */
+  onAdded: () => void;
   onFood: (food: FoodItem) => void;
 }) {
   if (method === 'barcode') return <BarcodeView onBack={onBack} onFood={onFood} />;
@@ -436,7 +441,7 @@ function MethodView({
   const copy = {
     label: { title: 'Scan a nutrition label', subtitle: 'Take or choose a photo of the label. AI reads the numbers.' },
     ai: { title: 'Describe it to AI', subtitle: 'Say what it is and how much it weighs. Best for produce, meat and home cooking.' },
-    manual: { title: 'Enter manually', subtitle: 'From a label or what you know. Saved to your foods.' },
+    manual: { title: 'Enter manually', subtitle: 'From a label or what you know. Saved to your foods and added as one serving.' },
   }[method];
 
   return (
@@ -454,7 +459,7 @@ function MethodView({
       </div>
       {method === 'label' && <LabelScanner onResult={onFood} />}
       {method === 'ai' && <AIFoodEstimateForm onResult={onFood} />}
-      {method === 'manual' && <ManualFoodForm onResult={onFood} />}
+      {method === 'manual' && <ManualFoodForm target={target} onAdded={onAdded} />}
     </div>
   );
 }

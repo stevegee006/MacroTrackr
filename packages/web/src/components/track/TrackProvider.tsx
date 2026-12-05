@@ -1,11 +1,12 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { todayString } from '@/lib/utils';
 import { Sheet, SAFE_BOTTOM_PAD } from '@/components/ui/Sheet';
 import { TrackContent, type TrackStartView } from './TrackContent';
+import { SheetFooterContext } from './SheetFooter';
 import { defaultMealForTime, type MealType, type UserSettings } from '@macrotracker/shared';
 
 export interface TrackOptions {
@@ -109,13 +110,48 @@ export function TrackProvider({ children }: { children: ReactNode }) {
 // updates sticky late during momentum scrolling and rows show through it.
 // Once the list scrolls, a short fade under the header softens the edge
 // where rows disappear (hidden at rest so the first row isn't dimmed).
-const TOP_FADE = 'linear-gradient(to bottom, transparent 0, #000 24px)';
-const TOP_FADE_MASK: CSSProperties = { maskImage: TOP_FADE, WebkitMaskImage: TOP_FADE };
+// With a pinned footer, the bottom edge fades the same way while there is
+// more to scroll, softening where content meets the button.
+const FADE = 24;
+function fadeMask(top: boolean, bottom: boolean): CSSProperties | null {
+  if (!top && !bottom) return null;
+  const g = `linear-gradient(to bottom, ${top ? 'transparent 0, ' : ''}#000 ${top ? FADE : 0}px, #000 calc(100% - ${
+    bottom ? FADE : 0
+  }px)${bottom ? ', transparent 100%' : ''})`;
+  return { maskImage: g, WebkitMaskImage: g };
+}
 
 function SheetFrame({ header, body }: { header: ReactNode; body: ReactNode }) {
   const [scrolled, setScrolled] = useState(false);
+  const [moreBelow, setMoreBelow] = useState(false);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const measure = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setScrolled(el.scrollTop > 2);
+    setMoreBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 2);
+  }, []);
+  // Content height changes (steps, details opening) without a scroll event.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    for (const child of Array.from(el.children)) ro.observe(child);
+    const mo = new MutationObserver(measure);
+    mo.observe(el, { childList: true, subtree: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+    };
+  }, [measure]);
+  // Footer slot for a step's primary button (see SheetFooter): a fixed row
+  // under the scroller, so the button never sits on top of content.
+  const [footerEl, setFooterEl] = useState<HTMLDivElement | null>(null);
+  const [footerActive, setFooterActive] = useState(false);
+  const footer = useMemo(() => ({ el: footerEl, setActive: setFooterActive }), [footerEl]);
   return (
-    <>
+    <SheetFooterContext.Provider value={footer}>
       <div className="shrink-0 px-[18px]">{header}</div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Once scrolled, the top 24px of the content fades out under the
@@ -123,13 +159,22 @@ function SheetFrame({ header, body }: { header: ReactNode; body: ReactNode }) {
             there is no overlay to fall behind the scroll layer or mismatch
             the sheet colour. */}
         <div
+          ref={scrollerRef}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]"
-          style={{ paddingBottom: SAFE_BOTTOM_PAD, ...(scrolled ? TOP_FADE_MASK : null) }}
-          onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 2)}
+          style={{
+            paddingBottom: footerActive ? 16 : SAFE_BOTTOM_PAD,
+            ...fadeMask(scrolled, footerActive && moreBelow),
+          }}
+          onScroll={measure}
         >
           {body}
         </div>
       </div>
-    </>
+      <div
+        ref={setFooterEl}
+        className={footerActive ? 'shrink-0 px-[18px] pt-2' : 'hidden'}
+        style={footerActive ? { paddingBottom: SAFE_BOTTOM_PAD } : undefined}
+      />
+    </SheetFooterContext.Provider>
   );
 }

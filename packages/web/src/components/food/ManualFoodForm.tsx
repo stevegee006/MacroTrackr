@@ -11,16 +11,23 @@ import {
   TRACK_LABEL_BASE,
   TRACK_PRIMARY,
 } from '@/components/track/styles';
-import type { FoodItem } from '@macrotracker/shared';
+import { SheetFooter } from '@/components/track/SheetFooter';
+import { useTrackLogger, type LogTarget } from '@/lib/use-track-logger';
+import { MEAL_TYPE_LABELS, type FoodItem } from '@macrotracker/shared';
 
 interface ManualFoodFormProps {
-  onResult: (food: FoodItem) => void;
+  /** Day and meal the food is logged to once saved. */
+  target: LogTarget;
+  onAdded: () => void;
 }
+
+const FORM_ID = 'manual-food-form';
 
 type Field = 'name' | 'brand' | 'servingSizeG' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar';
 
 /** Track sheet → Manual. The title and explanation come from MethodView. */
-export function ManualFoodForm({ onResult }: ManualFoodFormProps) {
+export function ManualFoodForm({ target, onAdded }: ManualFoodFormProps) {
+  const { logFood } = useTrackLogger();
   const [inputMode, setInputMode] = useState<'serving' | '100g'>('serving');
   const [form, setForm] = useState<Record<Field, string>>({
     name: '',
@@ -51,14 +58,15 @@ export function ManualFoodForm({ onResult }: ManualFoodFormProps) {
         sugarPer100g: form.sugar ? (parseFloat(form.sugar) || 0) * factor : null,
       };
 
-      return apiFetch<{ data: FoodItem }>('/food', {
+      // Save to the user's foods, then log one serving. A retry after a
+      // failed log doesn't duplicate the food: the API reuses an exact match.
+      const res = await apiFetch<{ data: FoodItem }>('/food', {
         method: 'POST',
         body: JSON.stringify(body),
       });
+      await logFood(res.data, { servingSizeG, servingQty: 1 }, target);
     },
-    onSuccess: (res) => {
-      onResult(res.data);
-    },
+    onSuccess: onAdded,
   });
 
   function updateField(field: Field, value: string) {
@@ -83,6 +91,7 @@ export function ManualFoodForm({ onResult }: ManualFoodFormProps) {
 
   return (
     <form
+      id={FORM_ID}
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
@@ -158,15 +167,17 @@ export function ManualFoodForm({ onResult }: ManualFoodFormProps) {
         </div>
       </details>
 
-      <button type="submit" disabled={!isValid || createMutation.isPending} className={TRACK_PRIMARY}>
-        {createMutation.isPending ? 'Saving…' : 'Save food'}
-      </button>
-
-      {createMutation.isError && (
-        <p role="alert" className={TRACK_ERROR}>
-          {(createMutation.error as any)?.message || 'Could not save this food.'}
-        </p>
-      )}
+      {/* Pinned under the sheet's scroller, outside the form: form= submits it. */}
+      <SheetFooter>
+        <button type="submit" form={FORM_ID} disabled={!isValid || createMutation.isPending} className={TRACK_PRIMARY}>
+          {createMutation.isPending ? 'Saving…' : `Save and add to ${MEAL_TYPE_LABELS[target.meal]}`}
+        </button>
+        {createMutation.isError && (
+          <p role="alert" className={TRACK_ERROR}>
+            {(createMutation.error as any)?.message || 'Could not save this food.'}
+          </p>
+        )}
+      </SheetFooter>
     </form>
   );
 }

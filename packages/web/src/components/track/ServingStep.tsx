@@ -8,6 +8,7 @@ import { useTrackLogger, type LogTarget } from '@/lib/use-track-logger';
 import { NutritionLabel } from '@/components/food/NutritionLabel';
 import { LabelScanner } from '@/components/scanner/LabelScanner';
 import { MealChips } from './ContextChip';
+import { SheetFooter } from './SheetFooter';
 import {
   MEAL_TYPE_LABELS,
   quickAddServing,
@@ -205,7 +206,7 @@ export function ServingStep({ food: initialFood, lastServing, target, onMeal, on
         </div>
       </details>
 
-      <div className="sticky bottom-0 -mx-[18px] px-[18px] pb-1 pt-2" style={{ background: 'var(--sheet-bg, transparent)' }}>
+      <SheetFooter>
         <button
           type="button"
           onClick={() => add.mutate()}
@@ -219,7 +220,7 @@ export function ServingStep({ food: initialFood, lastServing, target, onMeal, on
             {(add.error as Error)?.message || 'Could not add. Try again.'}
           </p>
         )}
-      </div>
+      </SheetFooter>
     </div>
   );
 }

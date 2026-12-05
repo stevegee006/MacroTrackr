@@ -24,6 +24,9 @@ const SETTLE_MS = 260;
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Bottom padding for a sheet's scroll area: clears the home indicator. */
+export const SAFE_BOTTOM_PAD = 'calc(20px + env(safe-area-inset-bottom, 0px))';
+
 interface SheetProps {
   open: boolean;
   onClose: () => void;
@@ -34,9 +37,15 @@ interface SheetProps {
   children: ReactNode;
   /** 'tall' fixes the height so switching views inside doesn't jump. */
   size?: 'auto' | 'tall';
+  /**
+   * false: the body slot doesn't scroll; children lay out their own fixed
+   * header and scroll area (flex column, full height). Avoids sticky
+   * headers, which iOS WebKit repaints late during momentum scrolling.
+   */
+  scrollBody?: boolean;
 }
 
-export function Sheet({ open, onClose, label, header, children, size = 'auto' }: SheetProps) {
+export function Sheet({ open, onClose, label, header, children, size = 'auto', scrollBody = true }: SheetProps) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
@@ -203,8 +212,10 @@ export function Sheet({ open, onClose, label, header, children, size = 'auto' }:
         }}
       >
         <div
-          className="shrink-0 px-[18px] pt-2"
-          style={{ touchAction: 'none' }}
+          // Opaque and above the scroll area: iOS WebKit can paint a
+          // scroller's content outside its clip inside a transformed parent.
+          className="relative z-20 shrink-0 px-[18px] pt-2"
+          style={{ touchAction: 'none', background: c.sheet, borderTopLeftRadius: 22, borderTopRightRadius: 22 }}
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
@@ -214,8 +225,12 @@ export function Sheet({ open, onClose, label, header, children, size = 'auto' }:
           {header}
         </div>
         <div
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]"
-          style={{ paddingBottom: 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
+          className={
+            scrollBody
+              ? 'relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]'
+              : 'relative z-10 flex min-h-0 flex-1 flex-col'
+          }
+          style={scrollBody ? { paddingBottom: SAFE_BOTTOM_PAD } : undefined}
         >
           {children}
         </div>

@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { todayString } from '@/lib/utils';
-import { Sheet } from '@/components/ui/Sheet';
+import { Sheet, SAFE_BOTTOM_PAD } from '@/components/ui/Sheet';
 import { TrackContent, type TrackStartView } from './TrackContent';
 import { defaultMealForTime, type MealType, type UserSettings } from '@macrotracker/shared';
 
@@ -87,7 +87,7 @@ export function TrackProvider({ children }: { children: ReactNode }) {
   return (
     <TrackContext.Provider value={value}>
       {children}
-      <Sheet open={open} onClose={closeTrack} label="Track food" size="tall">
+      <Sheet open={open} onClose={closeTrack} label="Track food" size="tall" scrollBody={false}>
         <TrackContent
           key={session}
           initialDate={start.date}
@@ -103,16 +103,20 @@ export function TrackProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// The Sheet takes header and body as separate slots, but TrackContent owns
-// both. This frame is rendered as the Sheet's body and portals nothing: the
-// header simply sits at the top of the scroll area, kept visible with sticky.
+// TrackContent owns both the header and the body, so the Sheet's body slot
+// is non-scrolling (scrollBody={false}) and this frame splits it: the header
+// is a fixed row and only the body scrolls. Not a sticky header: iOS WebKit
+// updates sticky late during momentum scrolling and rows show through it.
 function SheetFrame({ header, body }: { header: ReactNode; body: ReactNode }) {
   return (
     <>
-      <div className="sticky top-0 z-10 -mx-[18px] px-[18px]" style={{ background: 'var(--sheet-bg)' }}>
-        {header}
+      <div className="shrink-0 px-[18px]">{header}</div>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]"
+        style={{ paddingBottom: SAFE_BOTTOM_PAD }}
+      >
+        {body}
       </div>
-      {body}
     </>
   );
 }

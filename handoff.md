@@ -52,7 +52,7 @@ The primary use case that drives UX decisions: **logging a food on a phone,
 one-handed, while sitting at a restaurant table or standing in a kitchen.**
 That is why the serving-size field accepts math expressions, number inputs
 auto-select on focus, macro pill badges color-code every row at a glance, and
-the dashboard's quick-add strip suggests foods based on the current meal time.
+the Track sheet's `+` logs a recent food at your last serving in one tap.
 Anything that adds a tap or forces a keyboard toggle in the log flow is a
 regression.
 
@@ -366,18 +366,58 @@ openNutrition. There is no desktop sidebar any more (`SidebarNav.tsx` was
 deleted) and pages carry no `md:`/`lg:` multi-column grids. Do not add
 desktop-only layouts back without asking; the author wants desktop to match
 the phone. The only breakpoint left in the shell is `lg:pt-6` (top gap on
-desktop, where there is no safe-area inset). The Log page's floating Add Food
-button is pinned to the column's right edge with
-`right-[max(1rem,calc(50%-320px+1rem))]`.
+desktop, where there is no safe-area inset).
+
+**UX redesign Phase 1: Track sheet (2026-12-05).** Spec:
+[`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md). Phases 2 to 4 are not built yet.
+- Nav is `Dashboard | Trends | [+ Track] | Nutrition | Profile`. `/log` is off
+  the nav until Phase 2 merges it into the Dashboard; the Dashboard's "Full
+  log" link reaches it, and the Dashboard nav item stays lit on `/log`.
+- The center **Track** button (`BottomNav.tsx`, `TrackButton`) opens the
+  Track sheet; holding it opens the barcode camera inside the sheet. Keyboard
+  works (click with `detail === 0`).
+- `components/track/`: `TrackProvider` (one sheet for the app, `useTrack()`
+  to open it with a preset date/meal, `useTrackViewedDate()` so Dashboard and
+  Log make Track default to the day they show), `TrackContent` (search, the
+  Scan/Label/AI/Manual/Quick methods, Log weight, Recent/Frequent/Favorites,
+  merged saved + brand search), `ServingStep`, `QuickAddForm`,
+  `LogWeightForm`. `/scan` renders the same `TrackContent` full-page and
+  still honours `?tab=` (incl. `estimate`), `?date=`, `?foodId=`, so the iOS
+  "Scan Barcode" shortcut keeps working.
+- `components/ui/Sheet.tsx` is the reusable bottom sheet (openNutrition
+  motion, drag only on the grabber zone so the body scrolls, Escape, focus
+  trap). `providers/ToastProvider.tsx` is the Undo toast.
+- One-tap `+` and the serving step log via `lib/use-track-logger.ts`: save,
+  refresh every log query, toast "{Food} added to {Meal}" with Undo (deletes
+  the entry). **The Apple Health write waits until the 5 s Undo window
+  closes** (`lib/undo-window.ts`), because a Health sample can't be removed.
+- Meal by time of day is one function, `defaultMealForTime` in
+  `@macrotracker/shared` (before 10:30 breakfast, to 15:00 lunch, to 17:00
+  snack, then dinner), using the user's timezone setting. The old 11/15/20
+  and 10/14/17 copies are gone.
+- Removed: the hold-to-add `QuickActionMenu`, `AddToLogForm`,
+  `FoodSearchForm`, the Dashboard "Add food" tile and suggestion strip, the
+  Log page's floating Add Food button.
+- **Quick add:** `food_logs.food_item_id` is nullable and `food_logs.name`
+  holds the quick add's name (migration `20261205_quick_add_and_favorites`).
+  Show entry names with `foodLogEntryName()` from shared, never
+  `entry.foodItem.name` alone. Editing a quick add edits its totals only.
+- **Favorites:** `favorite_foods` table (per user, since `food_items` is
+  shared by everyone). API: `GET /favorites`, `GET /favorites/ids`,
+  `PUT|DELETE /favorites/:foodId`. Also new: `GET /food-log/recent`;
+  `GET /food-log/frequent` takes an optional `mealType` now.
+- Tests: `pnpm --filter @macrotracker/shared test` and
+  `pnpm --filter @macrotracker/web test` (Vitest). There are still no API
+  tests.
 
 | URL | Purpose |
 |---|---|
 | `/` | Client redirect gate → `/dashboard` or `/login` |
 | `/login`, `/register`, `/change-password` | Auth. Login and register both have password eye toggles (as of this session); register has a confirm-password field with live mismatch feedback |
 | `/oauth-callback` | Exchanges `?code` for tokens |
-| `/dashboard` | Macro rings + streak, **smart contextual greeting** (birthday, protein-on-target, streak milestones, etc.), **quick-add strip of common foods for the current meal time**, today's log with pill badges |
+| `/dashboard` | Macro rings + streak, **smart contextual greeting** (birthday, protein-on-target, streak milestones, etc.), today's log with pill badges and a "Full log" link to `/log` |
 | `/log` | Date-navigable food log grouped by meal type, edit/delete/move to another meal, macro pill badges on each meal header and each entry |
-| `/scan` | The add-food page: Search / Barcode / Label / Manual / AI Estimate tabs. Search has Saved-Foods and Restaurant-&-Brands (USDA + OFF) sub-tabs |
+| `/scan` | Full-page fallback of the Track sheet (same content); keeps `?tab=`, `?date=`, `?foodId=` links and the iOS shortcut working |
 | `/nutrition` | AI-generated macro plans and meal plans |
 | `/trends` | **Nutrition tab**: 7-day macro bar charts. **Body tab**: 30-day line charts for weight, body fat, lean mass, plus circumferences that have data. Smooth catmull-rom curves with data-point dots, not the earlier jagged straight lines |
 | `/profile` | Four tabs: Bio (with Profile/Measurements sub-tabs), Photos, Security, Settings. Weight on the profile is **read-only** — synced from measurements |
@@ -429,10 +469,8 @@ Three things worth knowing:
    milestones (3/7/14/30+ days), then time-of-day fallbacks (good morning
    / afternoon / evening). All computed client-side from data already
    fetched; no extra API call.
-2. **Quick-add strip pulls from `GET /food-log/frequent?mealType=…`** —
-   returns the user's most-logged foods for the current meal window
-   (before 10am → breakfast, 10–2 → lunch, 2–5 → snack, after 5 → dinner).
-   Tapping a chip pre-fills the scan page.
+2. **The quick-add strip is gone (Phase 1).** The Track sheet's Frequent tab
+   replaces it (`GET /food-log/frequent`, all meals, 30 days).
 3. **`MacroRings` share button generates a high-DPI (3×) PNG** with the
    rings, fiber/sugar/streak pill badges, and a "macrotrackr" wordmark.
    Uses `canvas.toBlob` + `navigator.share` with files.

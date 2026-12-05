@@ -10,20 +10,12 @@ import type { MacroKey } from '@/components/log/MacroRings';
 import { MacroBreakdownModal } from '@/components/log/MacroBreakdownModal';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
-import { Share2, Check, Plus, Flame } from 'lucide-react';
+import { Share2, Check, ChevronRight, Flame } from 'lucide-react';
 import { useHealthKit } from '@/hooks/useHealthKit';
 import type { DailySummary, FoodLogEntry, UserProfile } from '@macrotracker/shared';
-import { MEAL_TYPE_LABELS } from '@macrotracker/shared';
-import type { MealType } from '@macrotracker/shared';
+import { MEAL_TYPE_LABELS, foodLogEntryName } from '@macrotracker/shared';
 import Link from 'next/link';
-
-function getCurrentMealType(): MealType {
-  const hour = new Date().getHours();
-  if (hour < 10) return 'BREAKFAST';
-  if (hour < 14) return 'LUNCH';
-  if (hour < 17) return 'SNACK';
-  return 'DINNER';
-}
+import { useTrack, useTrackViewedDate } from '@/components/track/TrackProvider';
 
 function getSmartGreeting(
   profile: UserProfile | undefined,
@@ -124,13 +116,6 @@ function getSmartGreeting(
     return { emoji: '\ud83d\udc4b', message: "Here's your nutrition for today" };
   }
   return { emoji: '\ud83c\udf19', message: 'Good evening! How did your nutrition look today?' };
-}
-
-interface FrequentFood {
-  foodItem: { id: string; name: string; brand: string | null; caloriesPer100g: number };
-  count: number;
-  servingSizeG: number;
-  servingQty: number;
 }
 
 function drawRingToCanvas(
@@ -370,6 +355,8 @@ function generateShareImage(totals: DailySummary['totals'], targets: DailySummar
 export default function DashboardPage() {
   const { user } = useAuth();
   const today = todayString();
+  const { openTrack } = useTrack();
+  useTrackViewedDate(today);
   const [shared, setShared] = useState(false);
   const [activeMacro, setActiveMacro] = useState<MacroKey | null>(null);
 
@@ -387,16 +374,6 @@ export default function DashboardPage() {
   const { data: profileData } = useQuery({
     queryKey: ['profile'],
     queryFn: () => apiFetch<{ data: UserProfile }>('/users/me/profile'),
-  });
-
-  // Frequent foods for current meal type
-  const currentMeal = getCurrentMealType();
-  const { data: frequentRes } = useQuery({
-    queryKey: ['frequent-foods', currentMeal],
-    queryFn: () =>
-      apiFetch<{ data: FrequentFood[] }>(
-        `/food-log/frequent?mealType=${currentMeal}&days=60&limit=8`,
-      ),
   });
 
   // Fetch last 30 days for streak calculation
@@ -519,29 +496,15 @@ export default function DashboardPage() {
         )}
 
         <div className="space-y-4 mt-6">
-          <h2 className="text-lg font-semibold">Today&apos;s Log</h2>
-
-          {/* Quick-add strip — common foods for current meal */}
-          <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-none" data-tutorial="quick-add-strip">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">Today&apos;s Log</h2>
+            {/* /log stays reachable here until Phase 2 merges it into the Dashboard. */}
             <Link
-              href="/scan"
-              className="flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-emerald-500/40 px-4 py-2.5 shrink-0 hover:border-emerald-500/70 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-all active:scale-95"
+              href="/log"
+              className="flex min-h-[44px] items-center gap-1 text-sm font-semibold text-emerald-600 dark:text-emerald-400"
             >
-              <Plus className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400">Add food</span>
+              Full log <ChevronRight className="h-4 w-4" aria-hidden />
             </Link>
-            {(frequentRes?.data ?? []).map((item) => (
-              <Link
-                key={item.foodItem.id}
-                href={`/scan?foodId=${item.foodItem.id}`}
-                className="flex flex-col justify-center rounded-xl bg-gray-100 dark:bg-gray-800 px-4 py-2.5 shrink-0 hover:bg-gray-200 dark:hover:bg-gray-700 transition-all active:scale-95"
-              >
-                <span className="text-xs font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap max-w-[140px] truncate">{item.foodItem.name}</span>
-                <span className="text-[10px] text-gray-500 dark:text-gray-400">
-                  {Math.round(item.foodItem.caloriesPer100g * item.servingSizeG * item.servingQty / 100)} kcal · {MEAL_TYPE_LABELS[currentMeal].toLowerCase()}
-                </span>
-              </Link>
-            ))}
           </div>
 
           {logs.length === 0 ? (
@@ -551,12 +514,13 @@ export default function DashboardPage() {
               </div>
               <p className="font-semibold text-gray-700 dark:text-gray-200">Nothing logged yet</p>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Start tracking to hit your goals today</p>
-              <Link
-                href="/scan"
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 active:scale-95 transition-all"
+              <button
+                type="button"
+                onClick={() => openTrack({ date: today })}
+                className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 active:scale-95 transition-all"
               >
                 + Add Your First Food
-              </Link>
+              </button>
             </Card>
           ) : (
             <div className="space-y-2">
@@ -565,9 +529,10 @@ export default function DashboardPage() {
                   <div className={`w-1.5 shrink-0 rounded-l-2xl ${MEAL_COLORS[entry.mealType] ?? 'bg-gray-400'}`} />
                   <div className="flex-1 min-w-0 py-2.5 px-3 flex items-center gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium truncate">{entry.foodItem?.name}</p>
+                      <p className="text-sm font-medium truncate">{foodLogEntryName(entry)}</p>
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        {MEAL_TYPE_LABELS[entry.mealType]} &middot; {entry.servingQty} &times; {entry.servingSizeG}g
+                        {MEAL_TYPE_LABELS[entry.mealType]} &middot;{' '}
+                        {entry.foodItemId ? <>{entry.servingQty} &times; {entry.servingSizeG}g</> : 'Quick add'}
                       </p>
                     </div>
                     <div className="grid grid-cols-2 gap-1 shrink-0">

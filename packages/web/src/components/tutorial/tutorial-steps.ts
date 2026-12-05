@@ -28,34 +28,20 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     targetKey: 'macro-rings',
     placement: 'bottom',
   },
-  {
-    id: 'quick-add',
-    title: 'Smart Quick-Add',
-    body: 'These suggestions are your most frequently logged foods for the current meal time \u2014 breakfast foods in the morning, lunch at midday, and so on. Tap one to log it instantly.',
-    targetKey: 'quick-add-strip',
-    placement: 'bottom',
-  },
 
-  // ── Adding Food ──
+  // ── Tracking food ──
   {
-    id: 'scan-tabs',
-    title: 'Add Food 5 Ways',
-    body: 'Search by name, scan a barcode, photograph a nutrition label, enter macros manually, or describe a food and let AI estimate it.',
-    targetKey: 'scan-tab-selector',
-    placement: 'bottom',
-    route: '/scan',
-  },
-  {
-    id: 'scan-search',
-    title: 'Search for Foods',
-    body: 'Search your personal database and USDA. Once you add a food, it\u2019s saved for instant lookup next time.',
-    targetKey: 'scan-search-area',
-    placement: 'bottom',
+    id: 'track',
+    title: 'Track From Anywhere',
+    body: 'Tap Track to log food from any screen. Search, or pick Scan, Label, AI, Manual or Quick. Your recent foods are one tap away: the + logs your usual serving, and Undo takes it back. Hold Track to jump straight to the barcode camera.',
+    targetKey: 'track-button',
+    placement: 'top',
+    route: '/dashboard',
   },
   {
     id: 'add-flow',
-    title: 'Logging a Food',
-    body: 'Set your serving size and number of servings, pick the meal type, then tap Add to Log. Pro tip: the serving size field supports math \u2014 type "150-32" if you forgot to tare your scale!',
+    title: 'Adjusting a Serving',
+    body: 'Tap a food’s name instead of the + to set servings or grams, pick the meal, and see what it adds to your day before you commit. Star it to keep it in Favorites.',
     targetKey: null,
     placement: 'center',
   },
@@ -64,7 +50,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'log-date-nav',
     title: 'Navigate Between Days',
-    body: 'Use the arrows to view past entries or pre-log food for upcoming days.',
+    body: 'Open the full log from the Dashboard. Use the arrows to view past days; tracking from here logs to the day you’re viewing.',
     targetKey: 'log-date-nav',
     placement: 'bottom',
     route: '/log',

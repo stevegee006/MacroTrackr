@@ -1601,6 +1601,8 @@ function PhotosTab() {
 
 interface ExportEntry {
   logDate: string;
+  foodItemId: string | null;
+  name: string | null;
   mealType: MealType;
   servingQty: number;
   servingSizeG: number;
@@ -1637,10 +1639,10 @@ function ExportCard() {
       const rows = entries.map((e) => [
         e.logDate.split('T')[0],
         MEAL_TYPE_LABELS[e.mealType] ?? e.mealType,
-        e.foodItem?.name ?? '',
+        e.foodItem?.name ?? e.name ?? 'Quick add',
         e.foodItem?.brand ?? '',
-        e.servingQty,
-        e.servingSizeG,
+        e.foodItemId ? e.servingQty : '',
+        e.foodItemId ? e.servingSizeG : '',
         Math.round(e.totalCalories),
         Math.round(e.totalProteinG * 10) / 10,
         Math.round(e.totalCarbsG * 10) / 10,

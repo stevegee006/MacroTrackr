@@ -7,6 +7,8 @@ import { BottomNav } from '@/components/layout/BottomNav';
 import { Spinner } from '@/components/ui/Spinner';
 import { TutorialOverlay } from '@/components/tutorial/TutorialOverlay';
 import { useTutorial } from '@/hooks/useTutorial';
+import { ToastProvider } from '@/providers/ToastProvider';
+import { TrackProvider } from '@/components/track/TrackProvider';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
@@ -59,6 +61,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (!user) return null;
 
   return (
+    <ToastProvider>
+    <TrackProvider>
     <div className="min-h-screen">
       <div>
         {/*
@@ -74,5 +78,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <BottomNav />
       <TutorialOverlay {...tutorial} />
     </div>
+    </TrackProvider>
+    </ToastProvider>
   );
 }

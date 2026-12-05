@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { FoodLogEntry, MacroTotals } from '@macrotracker/shared';
-import { MEAL_TYPES, MEAL_TYPE_LABELS } from '@macrotracker/shared';
+import { MEAL_TYPES, MEAL_TYPE_LABELS, foodLogEntryName } from '@macrotracker/shared';
 import type { MacroKey } from './MacroRings';
 
 type SortMode = 'meal' | 'total';
@@ -47,7 +47,7 @@ function EntryRow({ entry, config, totalValue, maxEntryValue }: {
     <div className="rounded-lg bg-gray-50 dark:bg-gray-800 p-2.5">
       <div className="flex items-center justify-between mb-1">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium truncate">{entry.foodItem?.name ?? 'Unknown food'}</p>
+          <p className="text-sm font-medium truncate">{foodLogEntryName(entry)}</p>
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {entry.servingQty} × {entry.servingSizeG}g
           </p>

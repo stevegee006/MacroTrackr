@@ -11,12 +11,14 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { MathInput } from '@/components/ui/MathInput';
 import { Spinner } from '@/components/ui/Spinner';
-import { ChevronLeft, ChevronRight, Trash2, Pencil, Loader2, X, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Trash2, Pencil, Loader2, X } from 'lucide-react';
 import type { DailySummary, FoodLogEntry, MealType } from '@macrotracker/shared';
-import { MEAL_TYPE_LABELS, MEAL_TYPES } from '@macrotracker/shared';
-import Link from 'next/link';
+import { MEAL_TYPE_LABELS, MEAL_TYPES, foodLogEntryName } from '@macrotracker/shared';
+import { useTrackViewedDate } from '@/components/track/TrackProvider';
 
 interface EditForm {
+  /** A quick add has no food: edit its totals directly, no servings. */
+  isQuick: boolean;
   logDate: string;
   servingQty: string;
   servingSizeG: string;
@@ -32,6 +34,8 @@ interface EditForm {
 
 export default function LogPage() {
   const [date, setDate] = useState(todayString());
+  // Track logs to the day being viewed here.
+  useTrackViewedDate(date);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<EditForm | null>(null);
@@ -86,11 +90,12 @@ export default function LogPage() {
   function startEditing(entry: FoodLogEntry) {
     setEditingId(entry.id);
     setEditForm({
+      isQuick: !entry.foodItemId,
       logDate: typeof entry.logDate === 'string' ? entry.logDate.split('T')[0] : date,
       servingQty: entry.servingQty.toString(),
       servingSizeG: entry.servingSizeG.toString(),
       mealType: entry.mealType as MealType,
-      showMacroOverride: false,
+      showMacroOverride: !entry.foodItemId,
       totalCalories: Math.round(entry.totalCalories).toString(),
       totalProteinG: Math.round(entry.totalProteinG).toString(),
       totalCarbsG: Math.round(entry.totalCarbsG).toString(),
@@ -110,10 +115,12 @@ export default function LogPage() {
 
     const data: Record<string, unknown> = {
       logDate: editForm.logDate,
-      servingQty: parseFloat(editForm.servingQty) || 1,
-      servingSizeG: parseFloat(editForm.servingSizeG) || 100,
       mealType: editForm.mealType,
     };
+    if (!editForm.isQuick) {
+      data.servingQty = parseFloat(editForm.servingQty) || 1;
+      data.servingSizeG = parseFloat(editForm.servingSizeG) || 100;
+    }
 
     if (editForm.showMacroOverride) {
       data.totalCalories = parseFloat(editForm.totalCalories) || 0;
@@ -206,7 +213,7 @@ export default function LogPage() {
                 return (
                   <Card key={mealType} className="space-y-3 py-3 overflow-hidden">
                         <div className="flex items-center justify-between">
-                          <p className="text-sm font-medium truncate">{fi?.name}</p>
+                          <p className="text-sm font-medium truncate">{foodLogEntryName(editingEntry)}</p>
                           <button
                             onClick={cancelEditing}
                             className="p-1 text-gray-400 hover:text-gray-600 rounded"
@@ -226,7 +233,7 @@ export default function LogPage() {
                           />
                         </div>
 
-                        <div className="flex gap-3">
+                        {!editForm.isQuick && <div className="flex gap-3">
                           <Input
                             label="Servings"
                             type="number"
@@ -243,7 +250,7 @@ export default function LogPage() {
                             onChange={(v) => setEditForm({ ...editForm, servingSizeG: v })}
                             className="w-28"
                           />
-                        </div>
+                        </div>}
 
                         <div>
                           <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Meal</label>
@@ -265,14 +272,14 @@ export default function LogPage() {
                           </div>
                         </div>
 
-                        {/* Toggle macro override */}
-                        <button
+                        {/* Toggle macro override (always on for a quick add) */}
+                        {!editForm.isQuick && <button
                           type="button"
                           onClick={() => setEditForm({ ...editForm, showMacroOverride: !editForm.showMacroOverride })}
                           className="text-xs text-emerald-600 hover:text-emerald-700 font-medium"
                         >
                           {editForm.showMacroOverride ? '− Hide macro overrides' : '+ Edit Macros Directly'}
-                        </button>
+                        </button>}
 
                         {editForm.showMacroOverride ? (
                           <div className="space-y-2">
@@ -382,9 +389,9 @@ export default function LogPage() {
                       {items.map((entry) => (
                         <div key={entry.id} className="flex items-center justify-between py-2 first:pt-0 last:pb-0">
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-medium truncate">{entry.foodItem?.name}</p>
+                            <p className="text-sm font-medium truncate">{foodLogEntryName(entry)}</p>
                             <p className="text-xs text-gray-500 dark:text-gray-400">
-                              {entry.servingQty} &times; {entry.servingSizeG}g &middot;{' '}
+                              {entry.foodItemId ? <>{entry.servingQty} &times; {entry.servingSizeG}g</> : 'Quick add'} &middot;{' '}
                               {Math.round(entry.totalCalories)} kcal
                             </p>
                             <p className="text-xs mt-0.5">
@@ -441,14 +448,6 @@ export default function LogPage() {
         </>
       )}
 
-      <Link
-        href={isToday ? '/scan' : `/scan?date=${date}`}
-        className="fixed bottom-28 right-[max(1rem,calc(50%-320px+1rem))] z-40 flex items-center gap-2 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 pl-4 pr-5 py-3 shadow-lg transition-all active:scale-95 hover:from-emerald-700 hover:to-emerald-600"
-        aria-label="Add food"
-      >
-        <Plus className="h-5 w-5 text-white" />
-        <span className="text-sm font-semibold text-white">Add Food</span>
-      </Link>
     </div>
   );
 }

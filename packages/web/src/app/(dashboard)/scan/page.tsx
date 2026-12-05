@@ -31,9 +31,20 @@ export default function ScanPage() {
   // useSearchParams requires a Suspense boundary for static export (NEXT_MOBILE=1)
   return (
     <Suspense fallback={<div className="flex justify-center py-12"><Spinner /></div>}>
-      <ScanPageInner />
+      <KeyedScanPage />
     </Suspense>
   );
+}
+
+// ScanPageInner reads ?tab= only into initial state. When something routes
+// here while /scan is already mounted (home-screen shortcut on resume, the
+// quick-action sheet opened from this page), Next keeps the component and
+// the new tab would be ignored. Keying on the query string remounts it.
+// Callers add a `go=<timestamp>` nonce so a repeat of the same URL also
+// remounts and re-opens the camera.
+function KeyedScanPage() {
+  const searchParams = useSearchParams();
+  return <ScanPageInner key={searchParams.toString()} />;
 }
 
 function ScanPageInner() {

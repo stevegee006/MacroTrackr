@@ -944,7 +944,11 @@ Ordered roughly by damage-per-effort of ignoring them.
 61. **MLKit is gone, on purpose.** `@capacitor-mlkit/barcode-scanning`
     failed on iOS 26 with `Fig err=-12710` (both `scan()` and `startScan()`).
     `Fig err=-12710` also appears whenever WKWebView's getUserMedia opens the
-    camera — if you see it, you're probably on the html5-qrcode path (#49).
+    camera. **Correction (2026-12-05):** it also appears with the native
+    AVFoundation scanner working correctly (seen right after
+    `NativeBarcodeScanner scan` in the Xcode log), so it is NOT proof you're
+    on the html5-qrcode path — check for `To Native -> NativeBarcodeScanner
+    scan` in the log instead (#49).
 
 62. **TestFlight: internal testing only, no Apple review.** Archive locally
     (Product → Archive, destination **Any iOS Device (arm64)**), Distribute
@@ -1136,8 +1140,13 @@ quick-action sheet opens/closes/navigates with inline-style tile colours
   source: `UserDefaults.standard`, key `CapacitorStorage.<key>` (default
   group; nothing in JS sets another). Should now work — test on Build 2.
 
-**Home-screen icon shortcut (#60):** key format now verified against the
-plugin source (see above); needs a device test on Build 2.
+**Home-screen icon shortcut (#60):** key format verified against the plugin
+source, and confirmed on device: the shortcut now opens the app. It landed on
+the Search tab because it routed to bare `/scan`; now routes to
+`/scan?tab=barcode&go=<ts>`. `/scan` only reads `?tab=` into initial state, so
+it's keyed on the query string (`KeyedScanPage`) and callers (shortcut +
+quick-action sheet) add a `go=` nonce to force a remount when `/scan` is
+already the current page. Retest on device.
 
 **Leftovers to clean up:**
 - `IOS_MIN = '17.0'` in ios-configure.mjs only existed for MLKit. Kept

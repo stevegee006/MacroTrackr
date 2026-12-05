@@ -84,7 +84,7 @@ export function BottomNav() {
       <QuickActionMenu
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
-        onPick={(tab) => router.push(`/scan?tab=${tab}`)}
+        onPick={(tab) => router.push(`/scan?tab=${tab}&go=${Date.now()}`)}
       />
     </>
   );

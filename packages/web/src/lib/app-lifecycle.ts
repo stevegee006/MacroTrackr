@@ -48,7 +48,9 @@ export function installAppLifecycleHandlers(
       const { value } = await Preferences.get({ key: PENDING_ACTION_KEY });
       if (value === 'scan') {
         await Preferences.remove({ key: PENDING_ACTION_KEY });
-        onQuickAction('/scan');
+        // ?tab=barcode opens the camera; go= forces a remount if /scan is
+        // already the current page (see KeyedScanPage).
+        onQuickAction(`/scan?tab=barcode&go=${Date.now()}`);
         return true;
       }
     } catch {

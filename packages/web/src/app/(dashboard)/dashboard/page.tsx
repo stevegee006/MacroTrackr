@@ -8,7 +8,7 @@ import type { DailySummary, FoodLogEntry, MacroTotals, MealType, UserProfile } f
 import { apiFetch } from '@/lib/api-client';
 import { todayString, addDays } from '@/lib/utils';
 import { isDateString, longDate } from '@/lib/dates';
-import { useHealthKit } from '@/hooks/useHealthKit';
+import { useActiveEnergyForDay, useHealthKit } from '@/hooks/useHealthKit';
 import type { MacroKey } from '@/components/dashboard/rings';
 import { MacroBreakdownModal } from '@/components/log/MacroBreakdownModal';
 import { Card } from '@/components/ui/Card';
@@ -263,13 +263,7 @@ function Dashboard() {
       </header>
 
       {calendarOpen ? (
-        <MonthCalendar
-          selected={date}
-          onViewDay={(d) => {
-            selectDate(d);
-            setCalendarOpen(false);
-          }}
-        />
+        <MonthCalendar selected={date} onSelect={selectDate} />
       ) : (
         <WeekStrip selected={date} onSelect={selectDate} />
       )}
@@ -285,7 +279,7 @@ function Dashboard() {
             {shared ? <Check className="h-5 w-5 text-emerald-500" /> : <Share2 className="h-5 w-5" />}
           </button>
           <NestedRings totals={totals} targets={s.targets} streak={isToday ? streak : undefined} onOpen={setActiveMacro} />
-          {isToday && <HealthKitBurnRow eatenCalories={totals.calories} targetCalories={s.targets.calories} />}
+          <HealthKitBurnRow date={date} eatenCalories={totals.calories} targetCalories={s.targets.calories} />
         </Card>
       )}
 
@@ -343,46 +337,45 @@ function subtractHidden(totals: MacroTotals, hidden: FoodLogEntry[], date: strin
   return out;
 }
 
-// Thin row beneath the rings that surfaces today's active-energy burn
-// from Apple Health, iOS only. Copy switches based on the "count as
-// deficit" preference:
-//   - Off: awareness only ("+X cal from activity today")
-//   - On:  reframed as a deficit — "−X cal from activity · Y cal under
-//          target today" — target itself is untouched, so the ring stays
-//          honest and the user sees activity as contributing to a
-//          combined daily deficit rather than as license to eat more
+// Thin row beneath the rings with the selected day's active-energy burn
+// (exercise) from Apple Health, iOS only. Copy switches based on the
+// "count as deficit" preference:
+//   - Off: awareness only ("+X cal from activity")
+//   - On:  reframed as a deficit — "−X cal from activity · Y cal deficit
+//          from target" — the target itself is untouched, so the ring stays
+//          honest and activity reads as part of a combined deficit rather
+//          than as licence to eat more
 function HealthKitBurnRow({
+  date,
   eatenCalories,
   targetCalories,
 }: {
+  date: string;
   eatenCalories: number;
   targetCalories: number;
 }) {
   const hk = useHealthKit();
+  const kcal = useActiveEnergyForDay(date);
   if (!hk.available || !hk.enabled) return null;
-  if (hk.todayKcal === null || hk.todayKcal <= 0) return null;
+  if (kcal === null || kcal <= 0) return null;
+  const when = date === todayString() ? 'today' : 'this day';
 
   if (hk.addBurnToBudget) {
-    // Combined deficit: the gap between target and eaten, plus the burn.
-    // Clamp at 0 so an over-target day (eaten > target) still surfaces
-    // the activity contribution without going negative, which would read
-    // strangely.
+    // Clamp at 0 so an over-target day still shows the activity without
+    // a negative gap.
     const underTarget = Math.max(0, targetCalories - eatenCalories);
-    const combinedDeficit = underTarget + hk.todayKcal;
+    const combinedDeficit = underTarget + kcal;
     return (
       <div className="mt-3 flex flex-col items-center gap-0.5 text-xs text-gray-500 dark:text-gray-400">
         <div className="flex items-center gap-1.5">
           <Flame className="h-3.5 w-3.5 text-orange-500" />
           <span>
-            −<span className="font-semibold text-gray-700 dark:text-gray-200">{hk.todayKcal}</span>{' '}
-            cal from activity today
+            −<span className="font-semibold text-gray-700 dark:text-gray-200">{kcal}</span> cal from activity {when}
           </span>
         </div>
         <div className="text-[11px] text-gray-400 dark:text-gray-500">
-          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-            {combinedDeficit}
-          </span>{' '}
-          cal deficit from target
+          <span className="font-semibold text-emerald-600 dark:text-emerald-400">{combinedDeficit}</span> cal deficit
+          from target
         </div>
       </div>
     );
@@ -392,8 +385,7 @@ function HealthKitBurnRow({
     <div className="mt-3 flex items-center justify-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
       <Flame className="h-3.5 w-3.5 text-orange-500" />
       <span>
-        +<span className="font-semibold text-gray-700 dark:text-gray-200">{hk.todayKcal}</span>{' '}
-        cal from activity today
+        +<span className="font-semibold text-gray-700 dark:text-gray-200">{kcal}</span> cal from activity {when}
       </span>
     </div>
   );

@@ -109,6 +109,21 @@ export async function getTodayActiveEnergyKcal(): Promise<number | null> {
 }
 
 /**
+ * ActiveEnergyBurned in kcal for one local day (YYYY-MM-DD), or null when
+ * HealthKit isn't available or enabled.
+ */
+export async function getActiveEnergyForDayKcal(date: string): Promise<number | null> {
+  if (!isHealthKitAvailable()) return null;
+  if (!(await getHealthKitEnabled())) return null;
+  try {
+    const { kcal } = await HealthKit.getActiveEnergyForDay({ date });
+    return Number.isFinite(kcal) ? Math.round(kcal) : 0;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Fire-and-forget write of a single eating event. Callers should not await
  * this inside a critical path — HealthKit writes can take a few hundred ms
  * and should never block a food-log save from completing. Each nutrient is

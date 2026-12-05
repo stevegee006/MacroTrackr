@@ -10,9 +10,10 @@ import HealthKit
 // init assignments — tripped "overriding declaration" errors on this
 // Capacitor-8 pod version, so the Swift side owns no registration surface.
 //
-// Exposes three methods to JS:
+// Exposes four methods to JS:
 //   - requestPermissions()      → prompts for the exact types we use
 //   - getActiveEnergyToday()    → cumulative ActiveEnergyBurned, local-day
+//   - getActiveEnergyForDay()   → the same for any local day (YYYY-MM-DD)
 //   - writeNutrition(...)       → up to 4 dietary HKQuantitySamples
 //
 // All callbacks hop to .main before touching call.resolve/reject so the
@@ -74,15 +75,36 @@ public class HealthKitPlugin: CAPPlugin {
     }
 
     @objc func getActiveEnergyToday(_ call: CAPPluginCall) {
+        sumActiveEnergy(call, start: Calendar.current.startOfDay(for: Date()), end: Date())
+    }
+
+    // `date` is a local calendar day, "YYYY-MM-DD". Sums from that day's
+    // midnight to the next midnight (or now, for today).
+    @objc func getActiveEnergyForDay(_ call: CAPPluginCall) {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let raw = call.getString("date"), let day = formatter.date(from: raw) else {
+            call.reject("date must be YYYY-MM-DD")
+            return
+        }
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        let nextDay = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        sumActiveEnergy(call, start: start, end: min(nextDay, Date()))
+    }
+
+    private func sumActiveEnergy(_ call: CAPPluginCall, start: Date, end: Date) {
         guard HKHealthStore.isHealthDataAvailable(),
-              let type = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) else {
+              let type = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned),
+              start < end else {
             call.resolve(["kcal": 0])
             return
         }
 
-        let calendar = Calendar.current
-        let start = calendar.startOfDay(for: Date())
-        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
 
         let query = HKStatisticsQuery(
             quantityType: type,

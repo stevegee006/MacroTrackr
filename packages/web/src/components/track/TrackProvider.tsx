@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { todayString } from '@/lib/utils';
@@ -109,23 +109,22 @@ export function TrackProvider({ children }: { children: ReactNode }) {
 // updates sticky late during momentum scrolling and rows show through it.
 // Once the list scrolls, a short fade under the header softens the edge
 // where rows disappear (hidden at rest so the first row isn't dimmed).
+const TOP_FADE = 'linear-gradient(to bottom, transparent 0, #000 24px)';
+const TOP_FADE_MASK: CSSProperties = { maskImage: TOP_FADE, WebkitMaskImage: TOP_FADE };
+
 function SheetFrame({ header, body }: { header: ReactNode; body: ReactNode }) {
   const [scrolled, setScrolled] = useState(false);
   return (
     <>
       <div className="shrink-0 px-[18px]">{header}</div>
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 transition-opacity duration-200"
-          style={{
-            opacity: scrolled ? 1 : 0,
-            background: 'linear-gradient(to bottom, var(--sheet-bg), transparent)',
-          }}
-        />
+        {/* Once scrolled, the top 24px of the content fades out under the
+            header. A mask on the scroller fades the content itself, so
+            there is no overlay to fall behind the scroll layer or mismatch
+            the sheet colour. */}
         <div
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[18px]"
-          style={{ paddingBottom: SAFE_BOTTOM_PAD }}
+          style={{ paddingBottom: SAFE_BOTTOM_PAD, ...(scrolled ? TOP_FADE_MASK : null) }}
           onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 2)}
         >
           {body}

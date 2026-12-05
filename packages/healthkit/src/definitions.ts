@@ -23,6 +23,13 @@ export interface HealthKitPlugin {
   getActiveEnergyToday(): Promise<{ kcal: number }>;
 
   /**
+   * Sum of ActiveEnergyBurned for one local calendar day (`date` is
+   * YYYY-MM-DD), midnight to midnight, or to now for today. Same zero rules
+   * as getActiveEnergyToday.
+   */
+  getActiveEnergyForDay(options: { date: string }): Promise<{ kcal: number }>;
+
+  /**
    * Write up to four HKQuantitySamples for a single eating event. Any field
    * whose value is 0 or missing is skipped — pass only the nutrients the
    * caller actually has values for. `timestamp` is epoch seconds; defaults

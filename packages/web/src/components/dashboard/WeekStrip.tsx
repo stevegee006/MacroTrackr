@@ -1,15 +1,15 @@
 'use client';
 
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { ADHERENCE_COLORS } from '@macrotracker/shared';
 import { WEEKDAY_INITIALS, weekDays, weekStart } from '@/lib/dates';
-import { addDays, parseDateLocal, todayString } from '@/lib/utils';
-import { dayAriaLabel, dayBucket, useDayTotals } from './use-day-totals';
+import { addDays, todayString } from '@/lib/utils';
+import { dayAriaLabel, useDayTotals } from './use-day-totals';
+import { DayRing } from './DayRing';
 import { useHorizontalSwipe } from './use-swipe';
 
 /**
- * Sun to Sat for the week containing `selected`, with an adherence dot under
- * each logged day. Swipe (or the arrows) for the previous/next week; the
+ * Sun to Sat for the week containing `selected`, each day number inside its
+ * calorie ring (see DayRing). Swipe (or the arrows) for the previous/next week; the
  * selection moves by 7 days so the strip always shows the selected day.
  * Weeks after the current one are not reachable.
  */
@@ -26,26 +26,23 @@ export function WeekStrip({ selected, onSelect }: { selected: string; onSelect: 
     onSelect(next > today ? today : next);
   };
 
-  const swipe = useHorizontalSwipe(goWeek);
+  // The strip slides with the finger and pages with an animation.
+  const swipe = useHorizontalSwipe(goWeek, (dir) => dir < 0 || !isCurrentWeek);
 
   return (
-    <div
-      className="flex items-center gap-1"
-      data-tutorial="week-strip"
-      {...swipe}
-    >
+    <div className="flex items-center gap-1" data-tutorial="week-strip" {...swipe.handlers}>
       <button
         type="button"
-        onClick={() => goWeek(-1)}
+        onClick={() => swipe.go(-1)}
         aria-label="Previous week"
         className="hidden h-11 w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 sm:flex dark:text-gray-400 dark:hover:bg-gray-800"
       >
         <ChevronLeft className="h-5 w-5" />
       </button>
-      <div className="grid flex-1 grid-cols-7 gap-1" role="group" aria-label="Week">
+      <div className="min-w-0 flex-1 overflow-hidden">
+      <div ref={swipe.ref} style={swipe.style} className="grid grid-cols-7 gap-1" role="group" aria-label="Week">
         {days.map((d, i) => {
           const day = byDate.get(d);
-          const bucket = dayBucket(day, d);
           const isSelected = d === selected;
           const isToday = d === today;
           const future = d > today;
@@ -57,37 +54,24 @@ export function WeekStrip({ selected, onSelect }: { selected: string; onSelect: 
               aria-label={dayAriaLabel(d, day)}
               aria-pressed={isSelected}
               disabled={future}
-              className={`flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl transition-colors disabled:opacity-40 ${
-                isSelected
-                  ? 'bg-emerald-500 text-gray-950'
-                  : 'text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800'
-              }`}
+              className="flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-2xl text-gray-700 transition-colors hover:bg-gray-100 disabled:opacity-40 dark:text-gray-200 dark:hover:bg-gray-800"
             >
-              <span className={`text-xs font-medium ${isSelected ? 'text-gray-900' : 'text-gray-500 dark:text-gray-400'}`}>
-                {WEEKDAY_INITIALS[i]}
-              </span>
               <span
-                className={`flex h-7 w-7 items-center justify-center rounded-full text-[15px] font-semibold tabular-nums ${
-                  isToday && !isSelected ? 'ring-1 ring-emerald-500' : ''
+                className={`text-xs font-medium ${
+                  isSelected || isToday ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400'
                 }`}
               >
-                {parseDateLocal(d).getDate()}
+                {WEEKDAY_INITIALS[i]}
               </span>
-              <span
-                aria-hidden
-                className="h-1.5 w-1.5 rounded-full"
-                style={{
-                  background: bucket === 'none' ? 'transparent' : ADHERENCE_COLORS[bucket],
-                  boxShadow: isSelected && bucket !== 'none' ? '0 0 0 1.5px #030712' : undefined,
-                }}
-              />
+              <DayRing date={d} day={day} selected={isSelected} size={44} />
             </button>
           );
         })}
       </div>
+      </div>
       <button
         type="button"
-        onClick={() => goWeek(1)}
+        onClick={() => swipe.go(1)}
         disabled={isCurrentWeek}
         aria-label="Next week"
         className="hidden h-11 w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30 sm:flex dark:text-gray-400 dark:hover:bg-gray-800"

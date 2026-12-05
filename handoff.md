@@ -416,8 +416,12 @@ are not built yet.
   `/log?date=` is a client-side redirect to it (`logRedirectTarget` in
   `lib/dates.ts`); nothing links to `/log`.
 - `components/dashboard/`: `WeekStrip` (Sun to Sat, swipe or arrows, no
-  weeks after the current one), `MonthCalendar` (adherence colours, legend
-  with text, day summary card with View day / Copy to today),
+  weeks after the current one), `MonthCalendar` (tapping a day selects it
+  for the whole Dashboard and keeps the calendar open; legend with text;
+  "Copy {day} to today" for a past logged day), `DayRing` (each day's number
+  inside its four rings: calories in the adherence colour, then P/C/F),
+  `use-swipe.ts` (paging that follows the finger and slides in the next
+  week/month; arrows use the same animation; rubber-bands where blocked),
   `NestedRings` (calories outside, then P/C/F; centre is kcal left/over,
   never the bare target; tap rings or a macro for the per-meal breakdown),
   `MealGroups` (per-meal kcal, one line per entry, dashed "+ Add to {next
@@ -586,7 +590,10 @@ is written by this script on each sync, idempotently:
 - **HealthKit** — `packages/healthkit` is a **local npm workspace package**
   (`@macrotracker/healthkit`, podspec `MacrotrackerHealthkit`), so Capacitor
   auto-discovers it. Reads today's `ActiveEnergyBurned`, writes logged meals as
-  dietary samples. JS side: `src/lib/healthkit.ts`,
+  dietary samples. `getActiveEnergyForDay({ date })` (added for Build 7)
+  reads any local day, so the Dashboard's activity row shows for past days
+  too (`useActiveEnergyForDay`); it is read from Health each time, not
+  stored. JS side: `src/lib/healthkit.ts`,
   `components/health/AppleHealthCard.tsx`. Burn is shown as a **deficit**, not
   added to the calorie budget (deliberate, commit `1b3f9c8` — "I burned 400 so
   I can eat 400 more" works against a deficit).

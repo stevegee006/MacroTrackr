@@ -1,12 +1,14 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { todayString } from '@/lib/utils';
 import {
   isHealthKitAvailable,
   getHealthKitEnabled,
   connectHealthKit,
   disconnectHealthKit,
   getTodayActiveEnergyKcal,
+  getActiveEnergyForDayKcal,
   getAddBurnToBudget,
   setAddBurnToBudget,
 } from '@/lib/healthkit';
@@ -24,6 +26,7 @@ import {
 const ENABLED_QUERY_KEY = ['healthkit', 'enabled'] as const;
 const TODAY_ACTIVE_KEY = ['healthkit', 'activeEnergyToday'] as const;
 const ADD_BURN_KEY = ['healthkit', 'addBurnToBudget'] as const;
+const ACTIVE_DAY_KEY = ['healthkit', 'activeEnergyDay'] as const;
 
 export function useHealthKit() {
   const queryClient = useQueryClient();
@@ -67,7 +70,10 @@ export function useHealthKit() {
     mutationFn: connectHealthKit,
     onSuccess: (ok) => {
       queryClient.setQueryData(ENABLED_QUERY_KEY, ok);
-      if (ok) queryClient.invalidateQueries({ queryKey: TODAY_ACTIVE_KEY });
+      if (ok) {
+        queryClient.invalidateQueries({ queryKey: TODAY_ACTIVE_KEY });
+        queryClient.invalidateQueries({ queryKey: ACTIVE_DAY_KEY });
+      }
     },
   });
 
@@ -76,6 +82,7 @@ export function useHealthKit() {
     onSuccess: () => {
       queryClient.setQueryData(ENABLED_QUERY_KEY, false);
       queryClient.setQueryData(TODAY_ACTIVE_KEY, null);
+      queryClient.removeQueries({ queryKey: ACTIVE_DAY_KEY });
     },
   });
 
@@ -90,4 +97,28 @@ export function useHealthKit() {
     connecting: connectMutation.isPending,
     disconnect: disconnectMutation.mutateAsync,
   };
+}
+
+/**
+ * Active-energy kcal from Apple Health for one day: today's value refreshes
+ * every minute, a past day's is fixed. null when HealthKit is unavailable,
+ * off, or the read failed.
+ */
+export function useActiveEnergyForDay(date: string) {
+  const available = isHealthKitAvailable();
+  const enabledQuery = useQuery({
+    queryKey: ENABLED_QUERY_KEY,
+    queryFn: getHealthKitEnabled,
+    enabled: available,
+    staleTime: Infinity,
+  });
+  const isToday = date === todayString();
+  const query = useQuery({
+    queryKey: [...ACTIVE_DAY_KEY, date],
+    queryFn: () => getActiveEnergyForDayKcal(date),
+    enabled: available && enabledQuery.data === true,
+    refetchInterval: isToday ? 60_000 : false,
+    staleTime: isToday ? 30_000 : 10 * 60_000,
+  });
+  return query.data ?? null;
 }

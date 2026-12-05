@@ -293,12 +293,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         NSLog("[MacroTrackr] scene willConnectTo — shortcutItem=\\(String(describing: connectionOptions.shortcutItem?.type))")
         if let shortcutItem = connectionOptions.shortcutItem,
            shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
-            // @capacitor/preferences v8 uses UserDefaults(suiteName: "CapacitorStorage").
-            // Writing to UserDefaults.standard was reading back as null on the JS side.
-            if let suite = UserDefaults(suiteName: "CapacitorStorage") {
-                suite.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
-                suite.synchronize()
-            }
+            // @capacitor/preferences stores keys in UserDefaults.standard as "<group>.<key>".
+            UserDefaults.standard.set("scan", forKey: "CapacitorStorage.${QUICK_ACTION_PREF_KEY}")
             NSLog("[MacroTrackr] cold-launch: wrote 'scan' to CapacitorStorage")
         }
 
@@ -326,13 +322,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                      completionHandler: @escaping (Bool) -> Void) {
         NSLog("[MacroTrackr] windowScene performActionFor — type=\\(shortcutItem.type)")
         if shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
-            // @capacitor/preferences v8 uses the "CapacitorStorage" suite, NOT
-            // UserDefaults.standard with a _cap_ prefix. The earlier wiring
-            // wrote to the wrong store and the JS pref read came back null.
-            if let suite = UserDefaults(suiteName: "CapacitorStorage") {
-                suite.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
-                suite.synchronize()
-            }
+            // @capacitor/preferences stores keys in UserDefaults.standard as "<group>.<key>".
+            UserDefaults.standard.set("scan", forKey: "CapacitorStorage.${QUICK_ACTION_PREF_KEY}")
             NSLog("[MacroTrackr] warm-resume: wrote 'scan' to CapacitorStorage")
         }
         completionHandler(true)
@@ -392,15 +383,6 @@ public class MacroTrackerBarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
 
     static let foodFormats = ["EAN_13", "EAN_8", "UPC_A", "UPC_E"]
 
-    // Strong reference to the scanner's dedicated UIWindow. Presenting a
-    // view controller from the Capacitor bridge VC left the WKWebView's
-    // BottomNav visible on this device (two UIScreen instances were
-    // showing up in logs, suggesting Capacitor's bridge wasn't in the key
-    // window). An overlay UIWindow at .alert+100 level sits above
-    // EVERYTHING — the webview, every CSS layer, the status bar — with no
-    // ambiguity.
-    private var scannerWindow: UIWindow?
-
     @objc func isSupported(_ call: CAPPluginCall) {
         call.resolve(["supported": AVCaptureDevice.default(for: .video) != nil])
     }
@@ -409,32 +391,13 @@ public class MacroTrackerBarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
         let asked = (call.getArray("formats") as? [String] ?? [])
             .filter { Self.foodFormats.contains($0) }
         let formats = Set(asked.isEmpty ? Self.foodFormats : asked)
-        let open = { [weak self] in
+        let open = {
             DispatchQueue.main.async {
-                guard let self = self else {
-                    call.reject("plugin released")
-                    return
-                }
-                // Pick the active foreground scene. Falls back to any
-                // window scene if nothing is in the foreground state —
-                // shouldn't happen when the user just tapped our button,
-                // but belt-and-suspenders.
-                let scene = UIApplication.shared.connectedScenes
-                    .compactMap({ $0 as? UIWindowScene })
-                    .first { $0.activationState == .foregroundActive }
-                    ?? UIApplication.shared.connectedScenes
-                        .compactMap({ $0 as? UIWindowScene })
-                        .first
-                guard let windowScene = scene else {
+                guard let host = self.bridge?.viewController else {
                     call.reject("camera not available")
                     return
                 }
-                let vc = MacroTrackerScanViewController(formats: formats) { [weak self] value, format, error in
-                    // Tear down the overlay window — releasing it releases
-                    // the VC which releases the capture session.
-                    self?.scannerWindow?.isHidden = true
-                    self?.scannerWindow?.rootViewController = nil
-                    self?.scannerWindow = nil
+                let screen = MacroTrackerScanViewController(formats: formats) { value, format, error in
                     if let value = value {
                         call.resolve([
                             "barcodes": [[
@@ -447,11 +410,8 @@ public class MacroTrackerBarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
                         call.reject(error ?? "scan canceled")
                     }
                 }
-                let window = UIWindow(windowScene: windowScene)
-                window.rootViewController = vc
-                window.windowLevel = UIWindow.Level.alert + 100
-                window.makeKeyAndVisible()
-                self.scannerWindow = window
+                screen.modalPresentationStyle = .fullScreen
+                host.present(screen, animated: true)
             }
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -493,16 +453,6 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        // Belt-and-suspenders: force the view to the window's full bounds
-        // so no safe-area insets from the presenter can shrink us.
-        if let window = view.window ?? UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .flatMap({ $0.windows })
-            .first(where: { $0.isKeyWindow }) {
-            view.frame = window.bounds
-        }
-        edgesForExtendedLayout = .all
-        extendedLayoutIncludesOpaqueBars = true
 
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) ?? AVCaptureDevice.default(for: .video),
               let input = try? AVCaptureDeviceInput(device: camera), session.canAddInput(input)
@@ -625,13 +575,17 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
         guard let answer = answer else { return }
         self.answer = nil
         queue.async { [session] in if session.isRunning { session.stopRunning() } }
-        // Fade the overlay window out — the plugin's callback tears down
-        // the window, which releases this VC and the capture session.
-        UIView.animate(withDuration: 0.2, animations: {
-            self.view.window?.alpha = 0
-        }) { _ in
-            answer(value, format, error)
-        }
+        dismiss(animated: true) { answer(value, format, error) }
+    }
+}
+
+// Capacitor 8 only auto-registers plugins that ship as npm packages. A
+// plugin compiled into the App target must be registered by hand, which
+// is what openNutrition's MainViewController does. Main.storyboard is
+// patched by ios-configure.mjs to use this class as the root controller.
+class MainViewController: CAPBridgeViewController {
+    override open func capacitorDidLoad() {
+        bridge?.registerPluginInstance(MacroTrackerBarcodeScannerPlugin())
     }
 }
 `;
@@ -647,6 +601,27 @@ if (existsSync(iosDir)) {
         : `  MacroTrackerBarcodeScannerPlugin.swift: created`,
     );
     changed = true;
+  }
+
+  // Point the storyboard's root controller at MainViewController so the
+  // plugin gets registered. Capacitor's template uses the stock
+  // CAPBridgeViewController from the Capacitor module.
+  const storyboard = resolve(iosDir, 'App', 'Base.lproj', 'Main.storyboard');
+  if (existsSync(storyboard)) {
+    const sb = readFileSync(storyboard, 'utf8');
+    const patched = sb.replace(
+      /customClass="CAPBridgeViewController" customModule="Capacitor"/,
+      'customClass="MainViewController" customModule="App" customModuleProvider="target"',
+    );
+    if (patched !== sb) {
+      writeFileSync(storyboard, patched);
+      console.log('  Main.storyboard: root controller set to MainViewController');
+      changed = true;
+    } else if (!sb.includes('customClass="MainViewController"')) {
+      console.warn('  ⚠️  Main.storyboard: CAPBridgeViewController not found — native scanner will not register.');
+    }
+  } else {
+    console.warn(`  ⚠️  ${storyboard} not found — native scanner will not register.`);
   }
 
   // Check whether the pbxproj already references the plugin file. If not,

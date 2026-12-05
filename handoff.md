@@ -27,8 +27,9 @@ the things you would otherwise have to rediscover by breaking something._
 > cgi works, search-a-licious does OR matching so "Subway cold cut" returned
 > German deli meat until the two-query fix), **#40** (splash images bake into
 > the iOS home-screen icon so a redeploy does nothing; version the filename
-> as `v2-…` or reinstall), and **#5** (the docker entrypoint's `db push`
-> fallback silently drifts your schema when a migration fails).
+> as `v2-…` or reinstall), and **#1** (the docker entrypoint used to fall
+> back to `db push`; it now fails hard — read the container log if the API
+> won't start).
 >
 > **No test suite exists.** All verification is by TypeScript, `next build`,
 > and the author using the deployed app.
@@ -99,8 +100,8 @@ Live at `macros.geehive.com` / `macros-api.geehive.com`. Fastify is built with
 
 **`packages/api/docker-entrypoint.sh` runs migrations on every container
 start** (`prisma migrate deploy`), so a redeploy applies pending migrations
-with no manual step. See sharp edge #5 — its failure handling is dangerous
-and you should know about it before you trust it.
+with no manual step. If a migration fails the container exits instead of
+starting — see sharp edge #1.
 
 ## Architecture
 
@@ -545,14 +546,19 @@ Ordered roughly by damage-per-effort of ignoring them.
 
 ### Deployment
 
-1. **The docker entrypoint's `db push` fallback silently drifts your
-   schema.** `docker-entrypoint.sh` runs `prisma migrate deploy`; if that
-   fails, it falls through to `prisma db push --skip-generate`; if THAT
-   fails, it prints `WARNING: db push also failed, starting anyway` and boots
-   regardless. `db push` can silently destructively reshape the schema, and
-   the last branch runs the API against an unmigrated DB. **If something is
-   mysteriously broken after a redeploy, read the container's startup log
-   before anything else.** Consider making it fail hard.
+1. **The docker entrypoint fails hard on a migration error (fixed
+   2026-12-05).** It used to fall through `migrate deploy` → `db push` →
+   "starting anyway", which could silently reshape the schema or run the
+   API against an unmigrated DB. Now `prisma migrate deploy` failing prints
+   `FATAL: … not starting the API` and exits 1, so the container restarts
+   in a loop. **If the API won't come up after a redeploy, read the API
+   container's log** — the Prisma error sits just above the FATAL line.
+   Production was checked first with `npx prisma migrate status` ("Database
+   schema is up to date!", all 10 migrations recorded), so no baselining was
+   needed. A fresh DB that was ever built with `db push` would fail with
+   P3005; fix with `prisma migrate resolve --applied <name>` per migration
+   after confirming `prisma migrate diff` is empty — never by re-adding
+   `db push`.
 
 2. **Portainer redeploy needs the "Re-pull image" toggle.** Without it, the
    stack recreates containers from the cached image and nothing changes.
@@ -1147,6 +1153,8 @@ because the *reasons* are not in the diffs — the what is in `git log`.
 On TestFlight (internal). Build **1.0 (2)** (from 45197fc) carries the torch, #418 fix,
 shortcut fix and log cleanup; the native-only splash change landed after it
 and ships in the next build. **Merged into `main` 2026-12-05.**
+Deployed to Portainer the same day and confirmed live: no splash on web,
+desktop dashboard top gap restored, service worker registered and active.
 
 **Confirmed on device:** native fullscreen scanner (emerald frame, no nav
 showing), close-range autofocus via the virtual multi-lens camera (#58),
@@ -1259,9 +1267,8 @@ M7. Remaining TestFlight builds: bump the Build number each time.
    api-client refresh path are all worth pinning. No test exists today
    in either package.
 
-2. **Make `docker-entrypoint.sh` fail hard** instead of falling through
-   to `db push` and then starting anyway (#1). Highest damage-per-effort
-   backend item.
+2. ~~**Make `docker-entrypoint.sh` fail hard**~~ — done 2026-12-05
+   (sharp edge #1).
 
 3. **Add an rpID allowlist** (#5) — a comma-separated env var of
    allowed hostnames, refuse anything else. The current design derives

@@ -1,17 +1,36 @@
 import { z } from 'zod';
 
-export const createFoodLogSchema = z.object({
+const logDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const mealType = z.enum(['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']);
+
+/** Log a saved food at a serving. */
+export const createFoodLogFromFoodSchema = z.object({
   foodItemId: z.string().uuid(),
-  logDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  mealType: z.enum(['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']),
+  logDate,
+  mealType,
   servingQty: z.number().positive(),
   servingSizeG: z.number().positive(),
   notes: z.string().max(500).optional(),
 });
 
+/** Quick add: calories (and optionally macros) typed in, no saved food. */
+export const createQuickFoodLogSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+  logDate,
+  mealType,
+  calories: z.number().nonnegative().max(20000),
+  proteinG: z.number().nonnegative().max(2000).optional(),
+  carbsG: z.number().nonnegative().max(2000).optional(),
+  fatG: z.number().nonnegative().max(2000).optional(),
+  notes: z.string().max(500).optional(),
+});
+
+export const createFoodLogSchema = z.union([createFoodLogFromFoodSchema, createQuickFoodLogSchema]);
+
 export const updateFoodLogSchema = z.object({
-  logDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  mealType: z.enum(['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']).optional(),
+  logDate: logDate.optional(),
+  mealType: mealType.optional(),
+  name: z.string().trim().min(1).max(255).optional(),
   servingQty: z.number().positive().optional(),
   servingSizeG: z.number().positive().optional(),
   notes: z.string().max(500).nullable().optional(),
@@ -34,4 +53,5 @@ export const foodLogRangeSchema = z.object({
 });
 
 export type CreateFoodLogInput = z.infer<typeof createFoodLogSchema>;
+export type CreateQuickFoodLogInput = z.infer<typeof createQuickFoodLogSchema>;
 export type UpdateFoodLogInput = z.infer<typeof updateFoodLogSchema>;

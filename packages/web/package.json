@@ -10,7 +10,8 @@
     "lint": "next lint",
     "cap:sync": "pnpm build:mobile && node scripts/generate-brand-assets.mjs && node scripts/ios-configure.mjs && cap sync ios && capacitor-assets generate --ios --assetPath assets",
     "cap:open": "cap open ios",
-    "cap:run": "cap run ios --livereload --external"
+    "cap:run": "cap run ios --livereload --external",
+    "test": "vitest run"
   },
   "dependencies": {
     "@capacitor/app": "^8",
@@ -45,6 +46,7 @@
     "serwist": "^9.5.7",
     "sharp": "^0.35.5",
     "tailwindcss": "^4",
-    "typescript": "^5.7"
+    "typescript": "^5.7",
+    "vitest": "^3.2.7"
   }
 }

@@ -11,6 +11,8 @@ export type * from './types/sso.js';
 export * from './constants/activity-levels.js';
 export * from './constants/goals.js';
 export * from './constants/macros.js';
+export * from './constants/meals.js';
+export * from './constants/food-log.js';
 
 // Validation schemas
 export * from './validation/user.schema.js';

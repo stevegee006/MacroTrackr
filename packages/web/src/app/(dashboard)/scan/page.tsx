@@ -6,7 +6,6 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { BarcodeScanner } from '@/components/scanner/BarcodeScanner';
 import { LabelScanner } from '@/components/scanner/LabelScanner';
-import { ManualBarcodeEntry } from '@/components/scanner/ManualBarcodeEntry';
 import { ManualFoodForm } from '@/components/food/ManualFoodForm';
 import { AIFoodEstimateForm } from '@/components/food/AIFoodEstimateForm';
 import { FoodSearchForm } from '@/components/food/FoodSearchForm';
@@ -42,7 +41,15 @@ function ScanPageInner() {
   const router = useRouter();
   const dateParam = searchParams.get('date') ?? undefined;
   const foodIdParam = searchParams.get('foodId');
-  const [method, setMethod] = useState<InputMethod>('search');
+  // Tab defaults from ?tab= so the quick-action sheet and home-screen
+  // shortcut can land the user directly on Barcode or Label. Only accept
+  // values we know so a stray query param can't break the UI.
+  const tabParam = searchParams.get('tab');
+  const initialMethod: InputMethod =
+    tabParam === 'barcode' || tabParam === 'label' || tabParam === 'manual' || tabParam === 'estimate'
+      ? tabParam
+      : 'search';
+  const [method, setMethod] = useState<InputMethod>(initialMethod);
   const [scannedFood, setScannedFood] = useState<FoodItem | null>(null);
   const [added, setAdded] = useState(false);
 
@@ -111,17 +118,7 @@ function ScanPageInner() {
       )}
 
       {method === 'barcode' && !scannedFood && (
-        <div className="space-y-4">
-          <BarcodeScanner onScan={handleScan} />
-
-          <div className="relative flex items-center gap-4">
-            <div className="h-px flex-1 bg-gray-200 dark:bg-gray-700" />
-            <span className="text-xs text-gray-400 dark:text-gray-500">or enter manually</span>
-            <div className="h-px flex-1 bg-gray-200 dark:bg-gray-700" />
-          </div>
-
-          <ManualBarcodeEntry onSubmit={handleScan} />
-        </div>
+        <BarcodeScanner onScan={handleScan} />
       )}
 
       {method === 'label' && !scannedFood && (

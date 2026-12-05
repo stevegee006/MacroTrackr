@@ -21,6 +21,7 @@ const infoPlist = resolve(iosDir, 'App', 'Info.plist');
 const pbxproj = resolve(iosDir, 'App.xcodeproj', 'project.pbxproj');
 const entitlements = resolve(iosDir, 'App', 'App.entitlements');
 const appDelegate = resolve(iosDir, 'App', 'AppDelegate.swift');
+const sceneDelegate = resolve(iosDir, 'App', 'SceneDelegate.swift');
 
 const CAMERA_USAGE = 'MacroTrackr uses the camera to scan food barcodes.';
 const HEALTH_SHARE_USAGE =
@@ -227,15 +228,23 @@ if (existsSync(iosDir)) {
   }
 }
 
-// --- AppDelegate.swift: home-screen quick-action handler ---------------------
-// Capacitor's generated AppDelegate.swift has stub lifecycle methods. We add
-// handlers for home-screen quick actions, writing the selected action to a
-// UserDefaults key that @capacitor/preferences reads on the JS side (where
-// the facade navigates to /scan on resume). Handles both WARM resumes via
-// `performActionFor` and COLD launches where the shortcut arrives in
-// launchOptions.
+// --- SceneDelegate.swift: home-screen quick-action handler -------------------
+// Capacitor 8 uses scene-based lifecycle (UIApplicationSceneManifest in
+// Info.plist → UIWindowSceneDelegate). That means the AppDelegate's
+// `application(_:performActionFor:)` is NEVER called on warm resume, and
+// launchOptions[.shortcutItem] is empty on cold launch — the shortcut
+// goes to the scene delegate instead. So we patch SceneDelegate.swift.
 //
-// Patch is marked with a sentinel comment so re-runs don't duplicate it.
+// Two paths to cover:
+//   - Warm resume: `windowScene(_:performActionFor:completionHandler:)`
+//   - Cold launch: inspect `connectionOptions.shortcutItem` in
+//     `scene(_:willConnectTo:options:)`
+//
+// Both paths write "scan" to UserDefaults so @capacitor/preferences can
+// read it on the next appStateChange tick on the JS side.
+//
+// We ALSO strip any previous AppDelegate patches — they did nothing in a
+// scene-based app, and leaving dead Swift confuses future greps.
 const QUICK_ACTION_MARKER = '// MacroTrackrQuickActions';
 const QUICK_ACTION_SHORTCUT_TYPE = 'com.geehive.macrotrackr.scan';
 // @capacitor/preferences prepends `_cap_` to every key it stores. Writing
@@ -244,12 +253,62 @@ const QUICK_ACTION_SHORTCUT_TYPE = 'com.geehive.macrotrackr.scan';
 // finds nothing. Writing the same value to BOTH keys is defensive — works
 // regardless of whether the plugin's config overrides the prefix.
 const QUICK_ACTION_PREF_KEY = 'pendingQuickAction';
-const QUICK_ACTION_HANDLER = `
-    ${QUICK_ACTION_MARKER}
-    // Warm resume: iOS was keeping the app in memory and the user picked
-    // our shortcut. Stash the request in UserDefaults for the JS layer
-    // to consume via @capacitor/preferences on next appStateChange.
-    func application(_ application: UIApplication,
+
+// Strip any older patches from AppDelegate.swift. Earlier revisions of this
+// script wrote `performActionFor` + cold-launch branch there, but neither
+// method is called when the app uses scenes. Leaving them in place is
+// harmless at runtime but noisy in grep output.
+if (existsSync(appDelegate)) {
+  let swift = readFileSync(appDelegate, 'utf8');
+  const before = swift;
+  swift = swift.replace(
+    /\n\s*\/\/ MacroTrackrQuickActions(?! cold-launch)[\s\S]*?completionHandler\(true\)\s*\}\s*/,
+    '\n',
+  );
+  swift = swift.replace(
+    /\n\s*\/\/ MacroTrackrQuickActions cold-launch branch[\s\S]*?\}\s*/,
+    '\n',
+  );
+  if (swift !== before) {
+    writeFileSync(appDelegate, swift);
+    console.log(`  AppDelegate.swift: stripped stale quick-action patches`);
+    changed = true;
+  }
+}
+
+if (!existsSync(sceneDelegate)) {
+  console.warn(`  ⚠️  SceneDelegate.swift NOT FOUND at ${sceneDelegate}`);
+  console.warn(`      Capacitor 8 projects should have one. Home-screen shortcuts will NOT work.`);
+  console.warn(`      Open Xcode, add "SceneDelegate.swift" to the App target, then rerun cap:sync.`);
+} else {
+  let swift = readFileSync(sceneDelegate, 'utf8');
+  const before = swift;
+  // Diagnose whether the Capacitor default scene(_:willConnectTo:options:)
+  // method is present before patching. If it's not, we can't inject the
+  // cold-launch branch and the warm-resume handler won't help for first
+  // launches.
+  if (!/func scene\(_ scene: UIScene,\s*willConnectTo session: UISceneSession,\s*options connectionOptions: UIScene\.ConnectionOptions\)/.test(swift)) {
+    console.warn(`  ⚠️  SceneDelegate.swift missing willConnectTo method — cold launch branch will NOT inject.`);
+    console.warn(`      File signature may differ from Capacitor's template. Share the file contents so we can adjust the regex.`);
+  }
+
+  // Self-healing: always strip previous patches before re-inserting. Keeps
+  // re-runs idempotent and lets us fix mistakes by just editing this
+  // script and re-running cap:sync.
+  swift = swift.replace(
+    /\n\s*\/\/ MacroTrackrQuickActions warm-resume[\s\S]*?completionHandler\(true\)\s*\}\s*/,
+    '\n',
+  );
+  swift = swift.replace(
+    /\n\s*\/\/ MacroTrackrQuickActions cold-launch[\s\S]*?\}\s*\}\s*/,
+    '\n',
+  );
+
+  // Warm resume handler — inject before the LAST `}` (closes the
+  // SceneDelegate class).
+  const warmHandler = `
+    ${QUICK_ACTION_MARKER} warm-resume
+    func windowScene(_ windowScene: UIWindowScene,
                      performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
         if shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
@@ -259,39 +318,19 @@ const QUICK_ACTION_HANDLER = `
         completionHandler(true)
     }
 `;
-
-if (existsSync(appDelegate)) {
-  let swift = readFileSync(appDelegate, 'utf8');
-  const before = swift;
-
-  // Self-healing: always strip any existing MacroTrackrQuickActions patch
-  // before re-inserting. Previously this used a simple idempotency check,
-  // but that trapped us when an older patch wrote to the wrong UserDefaults
-  // key — the check happily skipped and the broken patch stayed. Stripping
-  // first means every cap:sync re-applies the current correct version.
-  swift = swift.replace(
-    /\n\s*\/\/ MacroTrackrQuickActions(?! cold-launch)[\s\S]*?completionHandler\(true\)\s*\}\s*/,
-    '\n',
-  );
-  swift = swift.replace(
-    /\n\s*\/\/ MacroTrackrQuickActions cold-launch branch[\s\S]*?\}\s*/,
-    '\n',
-  );
-
-  // Inject performActionFor before the LAST closing brace (the one that
-  // closes the AppDelegate class).
   const lastBrace = swift.lastIndexOf('}');
   if (lastBrace !== -1) {
-    swift = swift.slice(0, lastBrace) + QUICK_ACTION_HANDLER + swift.slice(lastBrace);
+    swift = swift.slice(0, lastBrace) + warmHandler + swift.slice(lastBrace);
   }
 
-  // Cold launch: the shortcut arrives via launchOptions[.shortcutItem] on
-  // first app start. Inject into didFinishLaunchingWithOptions body top.
+  // Cold launch — iOS passes the selected shortcut on
+  // UISceneConnectionOptions.shortcutItem. Inject near the top of
+  // scene(_:willConnectTo:options:).
   swift = swift.replace(
-    /(func application\(_ application: UIApplication,\s*didFinishLaunchingWithOptions launchOptions: \[UIApplication\.LaunchOptionsKey: Any\]\?\)\s*->\s*Bool\s*\{)/,
+    /(func scene\(_ scene: UIScene,\s*willConnectTo session: UISceneSession,\s*options connectionOptions: UIScene\.ConnectionOptions\)\s*\{)/,
     `$1
-        // ${QUICK_ACTION_MARKER} cold-launch branch
-        if let shortcutItem = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem,
+        ${QUICK_ACTION_MARKER} cold-launch
+        if let shortcutItem = connectionOptions.shortcutItem,
            shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
             UserDefaults.standard.set("scan", forKey: "_cap_${QUICK_ACTION_PREF_KEY}")
             UserDefaults.standard.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
@@ -299,9 +338,11 @@ if (existsSync(appDelegate)) {
   );
 
   if (swift !== before) {
-    writeFileSync(appDelegate, swift);
-    console.log(`  AppDelegate.swift: quick-action handlers refreshed`);
+    writeFileSync(sceneDelegate, swift);
+    console.log(`  SceneDelegate.swift: quick-action handlers refreshed`);
     changed = true;
+  } else {
+    console.warn(`  ⚠️  SceneDelegate.swift present but no changes applied — regex likely did not match. Share the file contents.`);
   }
 }
 

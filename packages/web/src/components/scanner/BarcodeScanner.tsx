@@ -1,50 +1,37 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { ScanBarcode } from 'lucide-react';
+import { ScanBarcode, X, Flashlight, FlashlightOff } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { isNativeScannerAvailable, scanBarcodeNative } from '@/lib/barcode-scanner';
 
 interface BarcodeScannerProps {
   onScan: (barcode: string) => void;
   onError?: (error: string) => void;
 }
 
+// Full-screen barcode scanner UI modeled on the openNutrition reference the
+// user sent: dark background, camera preview filling the viewport, a
+// centered rounded-rect viewfinder reticle, close X top-left and a torch
+// toggle at the bottom. Idle state is a tile with a "Start camera" button.
+//
+// We only use the html5-qrcode web path — iOS 26 broke MLKit's native
+// scanner (Fig err=-12710) and the webview's getUserMedia works fine once
+// the user grants permission. No manual barcode entry fallback; if the
+// camera is blocked the user can switch tabs to Manual or AI Estimate.
 export function BarcodeScanner({ onScan, onError }: BarcodeScannerProps) {
-  const scannerRef = useRef<HTMLDivElement>(null);
   const html5QrCodeRef = useRef<any>(null);
   const [isScanning, setIsScanning] = useState(false);
-  const [hasPermission, setHasPermission] = useState<boolean | null>(null);
-
-  // On native (Capacitor iOS/Android) render a simple button that launches the
-  // fullscreen MLKit scanner. The result comes back as a string and we pass it
-  // straight to onScan. Keeps the inline html5-qrcode UI off native.
-  if (isNativeScannerAvailable()) {
-    return (
-      <div className="space-y-4">
-        <Button
-          onClick={async () => {
-            try {
-              const code = await scanBarcodeNative();
-              if (code) onScan(code);
-            } catch (err: any) {
-              onError?.(err?.message ?? 'Scanner failed');
-            }
-          }}
-          variant="secondary"
-          className="w-full"
-        >
-          <span className="inline-flex items-center gap-2">
-            <ScanBarcode className="h-4 w-4" />
-            Scan Barcode
-          </span>
-        </Button>
-      </div>
-    );
-  }
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
 
   async function startScanning() {
-    if (!scannerRef.current) return;
+    setPermissionDenied(false);
+    setIsScanning(true);
+
+    // Wait a tick so the #barcode-scanner element is in the DOM before
+    // html5-qrcode tries to attach to it.
+    await new Promise((r) => setTimeout(r, 0));
 
     try {
       const { Html5Qrcode, Html5QrcodeSupportedFormats } = await import('html5-qrcode');
@@ -64,22 +51,36 @@ export function BarcodeScanner({ onScan, onError }: BarcodeScannerProps) {
         { facingMode: 'environment' },
         {
           fps: 10,
-          qrbox: { width: 250, height: 150 },
+          // Reticle is purely visual; html5-qrcode's qrbox scales its own
+          // sampling window to match. Match the visible reticle's aspect.
+          qrbox: { width: 280, height: 180 },
         },
         (decodedText) => {
           onScan(decodedText);
-          stopScanning();
+          void stopScanning();
         },
         () => {
-          // Scan failure (frame without barcode) - ignore
+          // Per-frame scan miss — ignore, this fires constantly.
         },
       );
 
-      setIsScanning(true);
-      setHasPermission(true);
+      // Probe for torch capability on the resolved track. Not all cameras
+      // support torch (front cameras, desktops), so we hide the button if
+      // the capability isn't exposed.
+      try {
+        const caps = (scanner as any).getRunningTrackCameraCapabilities?.();
+        setTorchSupported(Boolean(caps?.torchFeature?.()?.isSupported?.()));
+      } catch {
+        setTorchSupported(false);
+      }
     } catch (err: any) {
-      setHasPermission(false);
-      onError?.(err.message || 'Failed to start camera');
+      setIsScanning(false);
+      const msg = String(err?.message ?? err ?? '').toLowerCase();
+      if (msg.includes('permission') || msg.includes('denied') || msg.includes('notallowed')) {
+        setPermissionDenied(true);
+      } else {
+        onError?.(err?.message || 'Failed to start camera');
+      }
     }
   }
 
@@ -89,48 +90,111 @@ export function BarcodeScanner({ onScan, onError }: BarcodeScannerProps) {
         await html5QrCodeRef.current.stop();
         html5QrCodeRef.current.clear();
       } catch {
-        // ignore
+        // Scanner may already be stopped — ignore.
       }
       html5QrCodeRef.current = null;
     }
     setIsScanning(false);
+    setTorchOn(false);
+    setTorchSupported(false);
   }
 
+  async function toggleTorch() {
+    const scanner = html5QrCodeRef.current;
+    if (!scanner) return;
+    try {
+      const caps = scanner.getRunningTrackCameraCapabilities?.();
+      const torch = caps?.torchFeature?.();
+      if (torch?.isSupported?.()) {
+        const next = !torchOn;
+        await torch.apply(next);
+        setTorchOn(next);
+      }
+    } catch {
+      // Device said no — leave the state alone.
+    }
+  }
+
+  // Tear down on unmount so switching tabs or leaving the page releases
+  // the camera stream. Without this the green camera dot stays on.
   useEffect(() => {
     return () => {
-      stopScanning();
+      void stopScanning();
     };
   }, []);
 
-  return (
-    <div className="space-y-4">
-      <div
-        id="barcode-scanner"
-        ref={scannerRef}
-        className="overflow-hidden rounded-lg bg-black"
-        style={{ minHeight: isScanning ? 300 : 0 }}
-      />
+  if (isScanning) {
+    return (
+      <div className="fixed inset-0 z-[90] bg-black">
+        {/* html5-qrcode injects a <video> here with its own inline styles
+            (width:100%, height:auto) which letterboxes on phone screens.
+            Force it to cover the full overlay with object-fit:cover. */}
+        <style>{`
+          #barcode-scanner { position: absolute; inset: 0; overflow: hidden; }
+          #barcode-scanner video {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+          }
+        `}</style>
+        <div id="barcode-scanner" />
 
-      {hasPermission === false && (
-        <p className="text-sm text-red-600">
-          Camera permission denied. Please allow camera access in your browser settings.
+        {/* Rectangular reticle overlay — pure visual guide. Pointer-events
+            off so taps fall through to any underlying video controls. */}
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="h-[180px] w-[280px] rounded-2xl border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
+        </div>
+
+        {/* Close button — top-left, with a safe-area inset so it clears
+            the Dynamic Island on newer iPhones. */}
+        <button
+          type="button"
+          aria-label="Close scanner"
+          onClick={() => void stopScanning()}
+          className="absolute left-4 top-safe-offset-4 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm active:scale-95"
+          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 1rem)' }}
+        >
+          <X className="h-5 w-5" />
+        </button>
+
+        {/* Torch toggle — bottom-center, only if the device supports it. */}
+        {torchSupported && (
+          <button
+            type="button"
+            aria-label={torchOn ? 'Turn off flashlight' : 'Turn on flashlight'}
+            onClick={() => void toggleTorch()}
+            className="absolute left-1/2 -translate-x-1/2 flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm active:scale-95"
+            style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)' }}
+          >
+            {torchOn ? <Flashlight className="h-5 w-5" /> : <FlashlightOff className="h-5 w-5" />}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // Idle state — the user taps Start Camera to open the fullscreen scanner.
+  return (
+    <div className="space-y-3">
+      <div className="rounded-2xl bg-gray-50 dark:bg-gray-800 p-6">
+        <div className="flex flex-col items-center gap-4 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 shadow-lg">
+            <ScanBarcode className="h-7 w-7 text-white" />
+          </div>
+          <Button onClick={() => void startScanning()} className="min-w-[160px]">
+            Start camera
+          </Button>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Point the camera at a product barcode.
+          </p>
+        </div>
+      </div>
+
+      {permissionDenied && (
+        <p className="text-sm text-red-600 dark:text-red-400">
+          Camera access was denied. Enable camera permission in Settings → MacroTrackr, then try again.
         </p>
       )}
-
-      <Button
-        onClick={isScanning ? stopScanning : startScanning}
-        variant="secondary"
-        className="w-full"
-      >
-        {isScanning ? (
-          'Stop Scanner'
-        ) : (
-          <span className="inline-flex items-center gap-2">
-            <ScanBarcode className="h-4 w-4" />
-            Scan Barcode
-          </span>
-        )}
-      </Button>
     </div>
   );
 }

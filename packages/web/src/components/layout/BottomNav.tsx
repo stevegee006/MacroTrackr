@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { navItems } from './nav-items';
+import { QuickActionMenu } from './QuickActionMenu';
 
 // How long the user has to hold the center Home button before we treat it
-// as a long-press and route to the barcode scanner. 500ms is Apple's rule
+// as a long-press and open the quick-action sheet. 500ms is Apple's rule
 // of thumb for "deliberate hold, not a slow tap."
 const LONG_PRESS_MS = 500;
 
@@ -15,58 +16,66 @@ export function BottomNav() {
   const router = useRouter();
   const pathname = usePathname();
   const centerIndex = Math.floor(navItems.length / 2);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <nav
-      style={{ transform: 'translateZ(0)' }}
-      className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200 bg-white pb-safe dark:border-gray-700 dark:bg-gray-900 lg:hidden"
-    >
-      <div className="flex items-center justify-around px-2 pt-1.5 pb-1">
-        {navItems.map(({ href, label, icon: Icon }, index) => {
-          const isActive = pathname === href || pathname.startsWith(href + '/');
-          const isCenter = index === centerIndex;
+    <>
+      <nav
+        style={{ transform: 'translateZ(0)' }}
+        className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200 bg-white pb-safe dark:border-gray-700 dark:bg-gray-900 lg:hidden"
+      >
+        <div className="flex items-center justify-around px-2 pt-1.5 pb-1">
+          {navItems.map(({ href, label, icon: Icon }, index) => {
+            const isActive = pathname === href || pathname.startsWith(href + '/');
+            const isCenter = index === centerIndex;
 
-          if (isCenter) {
+            if (isCenter) {
+              return (
+                <CenterButton
+                  key={href}
+                  href={href}
+                  isActive={isActive}
+                  icon={<Icon className="h-5 w-5 text-white" />}
+                  onLongPress={() => setMenuOpen(true)}
+                  onTap={() => router.push(href)}
+                />
+              );
+            }
+
             return (
-              <CenterButton
+              <Link
                 key={href}
                 href={href}
-                isActive={isActive}
-                icon={<Icon className="h-5 w-5 text-white" />}
-                onLongPress={() => router.push('/scan')}
-                onTap={() => router.push(href)}
-              />
+                className={cn(
+                  'relative flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] transition-all',
+                  isActive
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300',
+                )}
+              >
+                {isActive && (
+                  <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-full bg-emerald-500" />
+                )}
+                <Icon className="h-5 w-5" />
+                <span>{label}</span>
+              </Link>
             );
-          }
+          })}
+        </div>
+      </nav>
 
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                'relative flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] transition-all',
-                isActive
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300',
-              )}
-            >
-              {isActive && (
-                <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-full bg-emerald-500" />
-              )}
-              <Icon className="h-5 w-5" />
-              <span>{label}</span>
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
+      <QuickActionMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onPick={(tab) => router.push(`/scan?tab=${tab}`)}
+      />
+    </>
   );
 }
 
 // The floating green center button. Normal tap navigates to its href
-// (/dashboard). Hold for 500ms and we route to /scan instead, firing a
-// medium haptic when the long-press commits so the user knows it
-// registered.
+// (/dashboard). Hold for 500ms and we fire onLongPress, with a medium
+// haptic so the user knows it registered.
 //
 // Uses native touch events via addEventListener rather than React's
 // synthetic PointerEvent handlers. WKWebView on iOS has a long history
@@ -126,7 +135,7 @@ function CenterButton({
         firedRef.current = true;
         timerRef.current = null;
         // Fire-and-forget haptic; swallow any plugin or engine errors
-        // so a failed haptic never blocks the navigation.
+        // so a failed haptic never blocks the action.
         (async () => {
           try {
             const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
@@ -184,7 +193,7 @@ function CenterButton({
     <button
       ref={btnRef}
       type="button"
-      aria-label="Home (hold to scan barcode)"
+      aria-label="Home (hold to add food)"
       data-href={href}
       // Hard-disable every iOS touch gesture iOS might try to kick in on
       // a hold: text selection, callout menu, drag, zoom. touch-action

@@ -39,9 +39,9 @@ export function BottomNav() {
           pointerEvents: menuOpen ? 'none' : 'auto',
           transition: 'opacity 150ms ease-out',
         }}
-        className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200 bg-white pb-safe dark:border-gray-700 dark:bg-gray-900 lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200 bg-white pb-safe dark:border-gray-700 dark:bg-gray-900"
       >
-        <div className="flex items-center justify-around px-2 pt-1.5 pb-1">
+        <div className="mx-auto flex max-w-[640px] items-center justify-around px-2 pt-1.5 pb-1">
           {navItems.map(({ href, label, icon: Icon }, index) => {
             const isActive = pathname === href || pathname.startsWith(href + '/');
             const isCenter = index === centerIndex;

@@ -359,6 +359,17 @@ is `'use client'`** — treat it as an SPA that happens to be built with Next.
 Provider nesting in `app/layout.tsx`: `ThemeProvider > QueryProvider >
 AuthProvider`.
 
+**One layout at every screen size (2026-12-05).** `app/(dashboard)/layout.tsx`
+is a single centered column (`max-w-[640px] px-4`) with `BottomNav` fixed
+full-width at the bottom (its tabs centered in the same 640px band), like
+openNutrition. There is no desktop sidebar any more (`SidebarNav.tsx` was
+deleted) and pages carry no `md:`/`lg:` multi-column grids. Do not add
+desktop-only layouts back without asking; the author wants desktop to match
+the phone. The only breakpoint left in the shell is `lg:pt-6` (top gap on
+desktop, where there is no safe-area inset). The Log page's floating Add Food
+button is pinned to the column's right edge with
+`right-[max(1rem,calc(50%-320px+1rem))]`.
+
 | URL | Purpose |
 |---|---|
 | `/` | Client redirect gate → `/dashboard` or `/login` |
@@ -1208,6 +1219,10 @@ all open the camera.
 Deployed and in daily use by the author. The Docker Hub images track `main`
 automatically; the Portainer stack is updated by hand with "Pull and
 redeploy" (with the re-pull toggle ON).
+
+Desktop now uses the same single-column + bottom-nav layout as the phone
+(see Web layout). Needs a web redeploy in Portainer and an iOS rebuild
+(Build 4) to reach users.
 
 Live host: `macros.geehive.com`, API on `macros-api.geehive.com`. Reverse
 proxy timeout has been raised to accommodate AI requests.

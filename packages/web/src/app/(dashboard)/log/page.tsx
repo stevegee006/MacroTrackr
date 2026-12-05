@@ -189,7 +189,7 @@ export default function LogPage() {
           {Object.keys(groupedLogs).length === 0 ? (
             <Card className="py-6 text-center text-gray-500 dark:text-gray-400">No food logged for this day.</Card>
           ) : (
-            <div className="space-y-4 lg:grid lg:grid-cols-2 lg:gap-6 lg:space-y-0" data-tutorial="log-entries">
+            <div className="space-y-4" data-tutorial="log-entries">
             {Object.entries(groupedLogs).map(([mealType, items]) => {
               const mealCals = items.reduce((s, e) => s + e.totalCalories, 0);
               const mealP = items.reduce((s, e) => s + e.totalProteinG, 0);
@@ -443,7 +443,7 @@ export default function LogPage() {
 
       <Link
         href={isToday ? '/scan' : `/scan?date=${date}`}
-        className="fixed bottom-28 right-4 z-40 flex items-center gap-2 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 pl-4 pr-5 py-3 shadow-lg transition-all active:scale-95 hover:from-emerald-700 hover:to-emerald-600 lg:hidden"
+        className="fixed bottom-28 right-[max(1rem,calc(50%-320px+1rem))] z-40 flex items-center gap-2 rounded-full bg-gradient-to-r from-emerald-600 to-emerald-500 pl-4 pr-5 py-3 shadow-lg transition-all active:scale-95 hover:from-emerald-700 hover:to-emerald-600"
         aria-label="Add food"
       >
         <Plus className="h-5 w-5 text-white" />

@@ -466,9 +466,9 @@ export default function DashboardPage() {
         </p>
       </div>
 
-      <div className="lg:grid lg:grid-cols-2 lg:gap-6">
+      <div>
         {s && (
-          <Card className="lg:h-fit relative overflow-hidden border-emerald-200/50 dark:border-emerald-800/30 bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-900/50" data-tutorial="macro-rings">
+          <Card className="relative overflow-hidden border-emerald-200/50 dark:border-emerald-800/30 bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-900/50" data-tutorial="macro-rings">
             <div className="pointer-events-none absolute -top-8 -right-8 h-32 w-32 rounded-full bg-emerald-500/5 dark:bg-emerald-400/5 blur-2xl" />
             <button
               onClick={async () => {
@@ -518,7 +518,7 @@ export default function DashboardPage() {
           </Card>
         )}
 
-        <div className="space-y-4 mt-6 lg:mt-0 lg:col-span-2">
+        <div className="space-y-4 mt-6">
           <h2 className="text-lg font-semibold">Today&apos;s Log</h2>
 
           {/* Quick-add strip — common foods for current meal */}

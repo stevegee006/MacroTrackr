@@ -166,7 +166,7 @@ function ScanPageInner() {
 
       {/* Result area — shown for all input methods */}
       {scannedFood && !added && (
-        <div className="lg:grid lg:grid-cols-2 lg:gap-6 space-y-4 lg:space-y-0">
+        <div className="space-y-4">
           <div className="space-y-4">
             <NutritionLabel food={scannedFood} onUpdated={(updated) => setScannedFood(updated)} />
 

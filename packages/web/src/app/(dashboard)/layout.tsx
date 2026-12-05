@@ -4,7 +4,6 @@ import { useAuth } from '@/providers/AuthProvider';
 import { useRouter, usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { BottomNav } from '@/components/layout/BottomNav';
-import { SidebarNav } from '@/components/layout/SidebarNav';
 import { Spinner } from '@/components/ui/Spinner';
 import { TutorialOverlay } from '@/components/tutorial/TutorialOverlay';
 import { useTutorial } from '@/hooks/useTutorial';
@@ -60,9 +59,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (!user) return null;
 
   return (
-    <div className="min-h-screen lg:flex">
-      <SidebarNav />
-      <div className="flex-1 lg:pl-64">
+    <div className="min-h-screen">
+      <div>
         {/*
           Bottom padding must clear the fixed BottomNav (~60px of its own height)
           PLUS the home-indicator safe-area inset (~34px on iPhones with notch/Dynamic
@@ -71,7 +69,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           it exact across devices: 5.5rem of visual clearance above the nav + the
           device's actual safe-area-inset-bottom.
         */}
-        <main className="mx-auto max-w-lg lg:max-w-5xl px-4 lg:px-8 pt-safe lg:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6">{children}</main>
+        <main className="mx-auto max-w-[640px] px-4 pt-safe lg:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">{children}</main>
       </div>
       <BottomNav />
       <TutorialOverlay {...tutorial} />

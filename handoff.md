@@ -994,6 +994,14 @@ Ordered roughly by damage-per-effort of ignoring them.
     `AppSplash` (splash is native-only; starts `'gone'`, set to `'intro'`
     after mount while the native SplashScreen still covers the webview,
     `SplashScreen.hide()` after two animation frames).
+
+67. **Don't put `env(safe-area-inset-*)` inside `max()`/`min()` for the
+    WKWebView.** `pt-safe-min` (`max(env(safe-area-inset-top), 1.5rem)`)
+    compiled correctly but resolved to the 1.5rem floor in the iOS app, so
+    the dashboard ran under the status bar (caught before Build 3 shipped).
+    Use plain `pt-safe` on mobile and a breakpoint variant (`lg:pt-6`) for
+    desktop spacing instead. Check the top of the dashboard on device after
+    any padding change.
 ---
 
 ## Recent work log (this session)
@@ -1148,11 +1156,12 @@ because the *reasons* are not in the diffs — the what is in `git log`.
 
 ## Current state
 
-### iOS app (`mobile` branch, as of 2026-12-05)
+### iOS app (`main`, as of 2026-12-05)
 
-On TestFlight (internal). Build **1.0 (2)** (from 45197fc) carries the torch, #418 fix,
-shortcut fix and log cleanup; the native-only splash change landed after it
-and ships in the next build. **Merged into `main` 2026-12-05.**
+On TestFlight (internal). Build **1.0.2 (3)** (from `main` at 5469717, uploaded
+2026-12-05) is current: everything in 1.0.2 (2) (torch, #418 fix, shortcut fix,
+log cleanup) plus the native-only launch splash and the restored safe-area top
+padding (#67). **Merged into `main` 2026-12-05; the Mac now builds from `main`.**
 Deployed to Portainer the same day and confirmed live: no splash on web,
 desktop dashboard top gap restored, service worker registered and active.
 
@@ -1244,8 +1253,8 @@ M2. ~~Merge `mobile` into `main`~~ — merged 2026-12-05. Checks: both Docker
     serves `/`, `/login`, `/scan`, `/sw.js`, `/manifest.json`; `/api/config`
     is gone (404) and nothing referenced it. Web regressions fixed before
     merge: launch splash now native-only (author's call), and dashboard top
-    padding is `pt-safe-min` = max(inset, 1.5rem) so desktop keeps its gap
-    while iOS keeps e95504b's tighter top. `main`'s only extra commit is a
+    padding became `pt-safe-min` = max(inset, 1.5rem) — which broke iOS
+    (#67); replaced by `pt-safe lg:pt-6` in 5469717. `main`'s only extra commit is a
     README edit — merges clean. SW registration could not be tested in the
     in-app browser pane (fails identically on `main`'s image).
 M3. ~~Remove the diagnostic logs, add `ITSAppUsesNonExemptEncryption`~~ —
@@ -1254,7 +1263,8 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time.
+M7. Remaining TestFlight builds: bump the Build number each time. Build 3
+    uploaded 2026-12-05; the next upload is Build 4.
 
 ### Web / backend
 

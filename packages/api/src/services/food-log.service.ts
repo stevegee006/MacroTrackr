@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateFoodLogInput, UpdateFoodLogInput, MealType } from '@macrotracker/shared';
 import { NotFoundError, ForbiddenError } from '../utils/errors.js';
+import { snapshotTargets, targetsForRange } from './daily-target.service.js';
+
+const dateKey = (d: Date) => d.toISOString().slice(0, 10);
 
 export async function getLogByDate(fastify: FastifyInstance, userId: string, date: string) {
   return fastify.prisma.foodLog.findMany({
@@ -27,7 +30,7 @@ export async function getDailySummary(fastify: FastifyInstance, userId: string, 
     { calories: 0, proteinG: 0, carbsG: 0, fatG: 0, fiberG: 0, sugarG: 0 },
   );
 
-  const profile = await fastify.prisma.userProfile.findUnique({ where: { userId } });
+  const targetsFor = await targetsForRange(fastify, userId, date, date);
 
   return {
     date,
@@ -39,14 +42,7 @@ export async function getDailySummary(fastify: FastifyInstance, userId: string, 
       fiberG: Math.round(totals.fiberG),
       sugarG: Math.round(totals.sugarG),
     },
-    targets: {
-      calories: profile?.targetCalories ?? 2000,
-      proteinG: profile?.targetProteinG ?? 150,
-      carbsG: profile?.targetCarbsG ?? 250,
-      fatG: profile?.targetFatG ?? 65,
-      fiberG: 30,
-      sugarG: 50,
-    },
+    targets: targetsFor(date),
     entries: logs.length,
   };
 }
@@ -57,19 +53,22 @@ export async function getLogRange(
   from: string,
   to: string,
 ) {
-  const logs = await fastify.prisma.foodLog.findMany({
-    where: {
-      userId,
-      logDate: { gte: new Date(from), lte: new Date(to) },
-    },
-    orderBy: { logDate: 'asc' },
-  });
+  const [logs, targetsFor] = await Promise.all([
+    fastify.prisma.foodLog.findMany({
+      where: {
+        userId,
+        logDate: { gte: new Date(from), lte: new Date(to) },
+      },
+      orderBy: { logDate: 'asc' },
+    }),
+    targetsForRange(fastify, userId, from, to),
+  ]);
 
   const byDate = new Map<string, typeof logs>();
   for (const log of logs) {
-    const dateKey = log.logDate.toISOString().split('T')[0];
-    if (!byDate.has(dateKey)) byDate.set(dateKey, []);
-    byDate.get(dateKey)!.push(log);
+    const key = dateKey(log.logDate);
+    if (!byDate.has(key)) byDate.set(key, []);
+    byDate.get(key)!.push(log);
   }
 
   return Array.from(byDate.entries()).map(([date, dayLogs]) => ({
@@ -82,6 +81,7 @@ export async function getLogRange(
       fiberG: Math.round(dayLogs.reduce((s, l) => s + (l.totalFiberG ?? 0), 0)),
       sugarG: Math.round(dayLogs.reduce((s, l) => s + (l.totalSugarG ?? 0), 0)),
     },
+    targets: targetsFor(date),
     entries: dayLogs.length,
   }));
 }
@@ -190,7 +190,7 @@ export async function createLogEntry(
     // Quick add: the totals are what the user typed; there is no food to
     // scale, so servingQty 1 and servingSizeG 0 mark "no serving".
     const round1 = (n: number | undefined) => Math.round((n ?? 0) * 10) / 10;
-    return fastify.prisma.foodLog.create({
+    const quick = await fastify.prisma.foodLog.create({
       data: {
         userId,
         foodItemId: null,
@@ -209,6 +209,8 @@ export async function createLogEntry(
       },
       include: { foodItem: true },
     });
+    await snapshotTargets(fastify, userId, [input.logDate]);
+    return quick;
   }
 
   const foodItem = await fastify.prisma.foodItem.findUnique({
@@ -218,7 +220,7 @@ export async function createLogEntry(
 
   const factor = (input.servingSizeG * input.servingQty) / 100;
 
-  return fastify.prisma.foodLog.create({
+  const entry = await fastify.prisma.foodLog.create({
     data: {
       userId,
       foodItemId: input.foodItemId,
@@ -240,6 +242,8 @@ export async function createLogEntry(
     },
     include: { foodItem: true },
   });
+  await snapshotTargets(fastify, userId, [input.logDate]);
+  return entry;
 }
 
 export async function updateLogEntry(
@@ -291,7 +295,7 @@ export async function updateLogEntry(
     };
   }
 
-  return fastify.prisma.foodLog.update({
+  const updated = await fastify.prisma.foodLog.update({
     where: { id: logId },
     data: {
       logDate: input.logDate ? new Date(input.logDate) : existing.logDate,
@@ -305,6 +309,42 @@ export async function updateLogEntry(
     },
     include: { foodItem: true },
   });
+  // Moving an entry to another day logs food to that day.
+  if (input.logDate) await snapshotTargets(fastify, userId, [input.logDate]);
+  return updated;
+}
+
+/**
+ * Copy every entry on `fromDate` to `toDate` (same meals, servings and
+ * totals; new ids). Returns how many were copied.
+ */
+export async function copyDay(fastify: FastifyInstance, userId: string, fromDate: string, toDate: string) {
+  const source = await fastify.prisma.foodLog.findMany({
+    where: { userId, logDate: new Date(fromDate) },
+    orderBy: [{ mealType: 'asc' }, { createdAt: 'asc' }],
+  });
+  if (source.length === 0) return { copied: 0 };
+
+  const { count } = await fastify.prisma.foodLog.createMany({
+    data: source.map((l) => ({
+      userId,
+      foodItemId: l.foodItemId,
+      name: l.name,
+      logDate: new Date(toDate),
+      mealType: l.mealType,
+      servingQty: l.servingQty,
+      servingSizeG: l.servingSizeG,
+      totalCalories: l.totalCalories,
+      totalProteinG: l.totalProteinG,
+      totalCarbsG: l.totalCarbsG,
+      totalFatG: l.totalFatG,
+      totalFiberG: l.totalFiberG,
+      totalSugarG: l.totalSugarG,
+      notes: l.notes,
+    })),
+  });
+  await snapshotTargets(fastify, userId, [toDate]);
+  return { copied: count };
 }
 
 export async function deleteLogEntry(fastify: FastifyInstance, userId: string, logId: string) {

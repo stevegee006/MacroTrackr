@@ -4,6 +4,7 @@ import {
   updateFoodLogSchema,
   foodLogQuerySchema,
   foodLogRangeSchema,
+  copyDaySchema,
 } from '@macrotracker/shared';
 import { z } from 'zod';
 import * as foodLogService from '../../services/food-log.service.js';
@@ -37,6 +38,13 @@ export default async function foodLogRoutes(fastify: FastifyInstance) {
     const { from, to } = foodLogRangeSchema.parse(request.query);
     const range = await foodLogService.getLogRange(fastify, request.user.sub, from, to);
     return { data: range };
+  });
+
+  // Copy a whole day (Dashboard calendar: "Copy this day to today").
+  fastify.post('/food-log/copy', async (request, reply) => {
+    const { fromDate, toDate } = copyDaySchema.parse(request.body);
+    const result = await foodLogService.copyDay(fastify, request.user.sub, fromDate, toDate);
+    return reply.status(201).send({ data: result });
   });
 
   // mealType is optional: without it, frequency is across all meals.

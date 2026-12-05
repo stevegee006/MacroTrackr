@@ -31,6 +31,7 @@ model User {
   bodyMeasurements BodyMeasurement[]
   progressPhotos   ProgressPhoto[]
   favoriteFoods    FavoriteFood[]
+  dailyTargets     DailyTarget[]
 
   @@map("users")
 }
@@ -348,4 +349,23 @@ model FavoriteFood {
 
   @@id([userId, foodItemId])
   @@map("favorite_foods")
+}
+
+// The user's targets as they were on a given day, so past days on the
+// Dashboard calendar are scored against the plan in force then. Written when
+// food is logged to that day (current targets); past days are never
+// overwritten. Days with no row use the current targets.
+model DailyTarget {
+  userId    String   @map("user_id") @db.Uuid
+  date      DateTime @db.Date
+  calories  Int
+  proteinG  Int      @map("protein_g")
+  carbsG    Int      @map("carbs_g")
+  fatG      Int      @map("fat_g")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, date])
+  @@map("daily_targets")
 }

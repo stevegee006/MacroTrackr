@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Patches the generated iOS project so our native dependencies (MLKit) work.
-// Idempotent — safe to run after every `cap sync`.
+// Source of truth for every native file we touch in the generated iOS project
+// (`ios/` is not committed). Idempotent — safe to run after every `cap sync`.
 //
 // Changes applied:
-// 1. Bump the Podfile's iOS platform target to IOS_MIN so GoogleMLKit can
-//    resolve. Capacitor's default is 14.0 which is too low for MLKit >= 6.
-// 2. Bump every IPHONEOS_DEPLOYMENT_TARGET in the Xcode pbxproj so the app
-//    target matches the Podfile (Xcode would otherwise warn and fail to link).
-// 3. Add NSCameraUsageDescription to Info.plist so the barcode scanner is
-//    allowed to open the camera. Without this iOS silently blocks the request.
+// 1. Podfile platform + every IPHONEOS_DEPLOYMENT_TARGET in the pbxproj → IOS_MIN.
+// 2. Info.plist: usage strings (camera, HealthKit), status bar style, export
+//    compliance flag, home-screen quick action.
+// 3. App.entitlements (HealthKit) + CODE_SIGN_ENTITLEMENTS in the pbxproj.
+// 4. SceneDelegate.swift, MacroTrackerBarcodeScannerPlugin.swift and
+//    Main.storyboard, written whole from templates.
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -29,9 +29,9 @@ const HEALTH_SHARE_USAGE =
   'MacroTrackr reads workout calories to show your daily activity next to your macros.';
 const HEALTH_UPDATE_USAGE =
   'MacroTrackr writes your logged meals to Apple Health so your nutrition shows up alongside your other health data.';
-// GoogleMLKit 7.x / 8.x transitive deps (MLKit* frameworks) advertise deployment
-// targets that CocoaPods reports as too high even when the online podspecs
-// claim 15.5. 17.0 is the empirical floor that gets pod install to succeed.
+// Originally 17.0 because MLKit's pods required it. MLKit is gone, so this
+// could drop (Capacitor 8's floor is lower), but 17.0 is what shipped to
+// TestFlight and nothing needs older devices — change only with a reason.
 const IOS_MIN = '17.0';
 
 let changed = false;
@@ -98,6 +98,13 @@ const plistAdditions = [
   {
     // Let Info.plist drive the status bar, not each view controller.
     key: 'UIViewControllerBasedStatusBarAppearance',
+    value: '<false/>',
+  },
+  {
+    // Export compliance: the app only uses iOS-provided encryption (HTTPS,
+    // passkeys), which is exempt. Declaring it here stops App Store Connect
+    // asking the encryption question on every TestFlight upload.
+    key: 'ITSAppUsesNonExemptEncryption',
     value: '<false/>',
   },
 ];
@@ -248,11 +255,8 @@ if (existsSync(iosDir)) {
 // scene-based app, and leaving dead Swift confuses future greps.
 const QUICK_ACTION_MARKER = '// MacroTrackrQuickActions';
 const QUICK_ACTION_SHORTCUT_TYPE = 'com.geehive.macrotrackr.scan';
-// @capacitor/preferences prepends `_cap_` to every key it stores. Writing
-// to `pendingQuickAction` in Swift means Preferences.get({key:
-// 'pendingQuickAction'}) in JS looks for `_cap_pendingQuickAction` and
-// finds nothing. Writing the same value to BOTH keys is defensive — works
-// regardless of whether the plugin's config overrides the prefix.
+// @capacitor/preferences stores keys in UserDefaults.standard as
+// `CapacitorStorage.<key>` (see handoff sharp edge #60).
 const QUICK_ACTION_PREF_KEY = 'pendingQuickAction';
 
 // Strip any older patches from AppDelegate.swift. Earlier revisions of this
@@ -290,12 +294,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         ${QUICK_ACTION_MARKER} cold-launch
-        NSLog("[MacroTrackr] scene willConnectTo — shortcutItem=\\(String(describing: connectionOptions.shortcutItem?.type))")
         if let shortcutItem = connectionOptions.shortcutItem,
            shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
             // @capacitor/preferences stores keys in UserDefaults.standard as "<group>.<key>".
             UserDefaults.standard.set("scan", forKey: "CapacitorStorage.${QUICK_ACTION_PREF_KEY}")
-            NSLog("[MacroTrackr] cold-launch: wrote 'scan' to CapacitorStorage")
         }
 
         guard let _ = (scene as? UIWindowScene) else { return }
@@ -320,11 +322,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func windowScene(_ windowScene: UIWindowScene,
                      performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
-        NSLog("[MacroTrackr] windowScene performActionFor — type=\\(shortcutItem.type)")
         if shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
             // @capacitor/preferences stores keys in UserDefaults.standard as "<group>.<key>".
             UserDefaults.standard.set("scan", forKey: "CapacitorStorage.${QUICK_ACTION_PREF_KEY}")
-            NSLog("[MacroTrackr] warm-resume: wrote 'scan' to CapacitorStorage")
         }
         completionHandler(true)
     }
@@ -369,6 +369,8 @@ import UIKit
 //   scan({ formats?: string[] }) ->
 //       { barcodes: [{ rawValue, displayValue, format }] }
 //   isSupported() -> { supported: bool }
+//
+// The scan screen has a torch toggle (top-right) when the camera has one.
 //
 // Cancellation rejects with "scan canceled" — JS matches /cancel/i to treat
 // that as a no-op rather than an error popup.
@@ -433,6 +435,10 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "macrotracker.scan")
     private var previewLayer: AVCaptureVideoPreviewLayer?
+    private var camera: AVCaptureDevice?
+    private let torch = UIButton(type: .system)
+    // Emerald-500 — matches the app's primary accent color.
+    private static let emerald = UIColor(red: 16.0 / 255.0, green: 185.0 / 255.0, blue: 129.0 / 255.0, alpha: 1)
     private let aim = CAShapeLayer()
     private let shade = CAShapeLayer()
     private var failure: String?
@@ -470,6 +476,7 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
             failure = "camera not available"
             return
         }
+        self.camera = camera
         session.beginConfiguration()
         session.sessionPreset = session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .hd1280x720
         session.addInput(input)
@@ -510,8 +517,7 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
         shade.fillColor = UIColor.black.withAlphaComponent(0.6).cgColor
         view.layer.addSublayer(shade)
         aim.fillColor = UIColor.clear.cgColor
-        // Emerald-500 — matches the app's primary accent color.
-        aim.strokeColor = UIColor(red: 16.0 / 255.0, green: 185.0 / 255.0, blue: 129.0 / 255.0, alpha: 1).cgColor
+        aim.strokeColor = Self.emerald.cgColor
         aim.lineWidth = 3
         view.layer.addSublayer(aim)
 
@@ -529,6 +535,43 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
             close.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
             close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
         ])
+
+        // Torch toggle, top-right, mirroring the close button. Only shown when
+        // the camera actually has a torch (front cameras / some iPads don't).
+        if camera.hasTorch, camera.isTorchModeSupported(.on) {
+            updateTorchButton(on: false)
+            torch.accessibilityLabel = NSLocalizedString("Torch", comment: "")
+            torch.addTarget(self, action: #selector(toggleTorch), for: .touchUpInside)
+            torch.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(torch)
+            NSLayoutConstraint.activate([
+                torch.widthAnchor.constraint(equalToConstant: 48),
+                torch.heightAnchor.constraint(equalToConstant: 48),
+                torch.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8),
+                torch.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            ])
+        }
+    }
+
+    @objc private func toggleTorch() {
+        setTorch(on: camera?.torchMode != .on)
+    }
+
+    private func setTorch(on: Bool) {
+        guard let camera = camera, camera.hasTorch,
+              (try? camera.lockForConfiguration()) != nil
+        else { return }
+        camera.torchMode = on ? .on : .off
+        camera.unlockForConfiguration()
+        updateTorchButton(on: on)
+    }
+
+    private func updateTorchButton(on: Bool) {
+        let config = UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
+        let name = on ? "flashlight.on.fill" : "flashlight.off.fill"
+        torch.setImage(UIImage(systemName: name, withConfiguration: config), for: .normal)
+        torch.tintColor = on ? Self.emerald : .white
+        torch.accessibilityValue = on ? "on" : "off"
     }
 
     override func viewDidLayoutSubviews() {
@@ -559,6 +602,7 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        if camera?.torchMode == .on { setTorch(on: false) }
         queue.async { [session] in if session.isRunning { session.stopRunning() } }
     }
 
@@ -591,6 +635,7 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
     private func done(_ value: String?, _ format: String?, _ error: String?) {
         guard let answer = answer else { return }
         self.answer = nil
+        if camera?.torchMode == .on { setTorch(on: false) }
         queue.async { [session] in if session.isRunning { session.stopRunning() } }
         dismiss(animated: true) { answer(value, format, error) }
     }

@@ -932,8 +932,9 @@ Ordered roughly by damage-per-effort of ignoring them.
     the same thing. Note: in dark mode the sheet uses iOS's elevated
     `#1c1c1e` — `#0e0e10` (openNutrition's) vanishes against our `#030712`.
 
-60. **`@capacitor/preferences` key location (suspected).** Preferences
-    stores keys in `UserDefaults.standard` as `CapacitorStorage.<key>`.
+60. **`@capacitor/preferences` key location (verified in source
+    2026-12-05).** Preferences stores keys in `UserDefaults.standard` as
+    `CapacitorStorage.<key>`.
     Writing `_cap_<key>` or `UserDefaults(suiteName: "CapacitorStorage")`
     from Swift reads back as `null` in JS — both confirmed by device logs.
     The `CapacitorStorage.<key>` form is in `dbe3333`'s template but **not
@@ -1115,23 +1116,32 @@ On TestFlight (internal), build **1.0 (1)**, installed on the author's
 iPhone and working. Branch is pushed to origin and **not merged to `main`**.
 
 **Confirmed on device:** native fullscreen scanner (emerald frame, no nav
-showing), quick-action sheet opens/closes/navigates, search keyboard,
-HealthKit read/write, launch splash, resume recovery.
+showing), close-range autofocus via the virtual multi-lens camera (#58),
+quick-action sheet opens/closes/navigates with inline-style tile colours
+(#59), search keyboard, HealthKit read/write, launch splash, resume recovery.
 
-**Shipped in `dbe3333` but not yet confirmed on device:** close-range
-autofocus via the virtual multi-lens camera (#58); sheet tile colours /
-icon gradients as inline styles (#59). The author said "looking good" and
-moved to TestFlight, so likely fine — confirm.
+**Done 2026-12-05, not yet in a TestFlight build (ship as Build 2):**
+- Diagnostic `NSLog`s and `console.log`s removed.
+- `ITSAppUsesNonExemptEncryption = false` added to the Info.plist additions
+  (no more export-compliance question per upload).
+- **Torch toggle** in the native scanner (top-right, mirrors ✕, emerald when
+  on; hidden if the camera has no torch; switched off on dismiss).
+- **React #418 fixed** — `BackgroundDecoration` called
+  `Capacitor.isNativePlatform()` during render; the static export prerenders
+  the web branch (glow div present in `out/index.html`), native rendered
+  `null` → hydration mismatch on every launch. Check now runs in `useEffect`.
+  **Rule: never branch render output on `Capacitor.*` directly in a component
+  that is in the prerendered HTML** — read it in an effect.
+- Home-screen shortcut key verified against `@capacitor/preferences` 8.0.1
+  source: `UserDefaults.standard`, key `CapacitorStorage.<key>` (default
+  group; nothing in JS sets another). Should now work — test on Build 2.
 
-**Not working / dropped by the author:** home-screen icon shortcut (#60) —
-Swift side confirmed firing; JS never saw the value. Final fix unverified.
+**Home-screen icon shortcut (#60):** key format now verified against the
+plugin source (see above); needs a device test on Build 2.
 
 **Leftovers to clean up:**
-- `[MacroTrackr]` diagnostic `NSLog`s in the SceneDelegate template and
-  `console.log`s in `src/lib/app-lifecycle.ts` (`tryConsume`).
-- **Minified React error #418** (hydration mismatch) logged at every native
-  startup. Harmless so far, never investigated.
-- `IOS_MIN = '17.0'` in ios-configure.mjs only existed for MLKit.
+- `IOS_MIN = '17.0'` in ios-configure.mjs only existed for MLKit. Kept
+  deliberately (it's what shipped; nothing needs older devices).
 - Stray untracked files in the repo root: `NUL` (Windows redirect
   artifact, git can't even add it), `PLAN.md` (old tutorial plan),
   `packages/web/next-env.d.ts`. `handoff.md` itself is untracked.
@@ -1180,20 +1190,17 @@ Known outstanding user-facing items:
 
 ### iOS app
 
-M1. **Confirm `dbe3333` on device** — close-range scan at ~8–10 cm, sheet
-    tiles grey with coloured icon squares.
+M1. ~~Confirm `dbe3333` on device~~ — done 2026-12-05.
 M2. **Merge `mobile` into `main`** once the author is happy. Check the merge
     doesn't break the web build: `NEXT_MOBILE` gates the static export, and
     `BarcodeScanner.tsx` still has the html5-qrcode path for web.
-M3. **Remove the diagnostic logs** and add `ITSAppUsesNonExemptEncryption =
-    false` to the Info.plist additions in ios-configure.mjs (the author was
-    offered this and hasn't answered — it stops App Store Connect asking the
-    export question every build).
-M4. **Investigate React #418** at native startup.
-M5. **Home-screen shortcut** — only if the author asks again. Start from
-    #60: read the actual Preferences plugin source instead of guessing.
-M6. **Torch button in the native scanner** — the web fallback had one;
-    the native VC doesn't. `AVCaptureDevice.torchMode`.
+M3. ~~Remove the diagnostic logs, add `ITSAppUsesNonExemptEncryption`~~ —
+    done 2026-12-05; ship it in Build 2.
+M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration). Confirm the
+    error is gone from the Xcode console on Build 2.
+M5. ~~Home-screen shortcut key~~ — verified against plugin source; test on
+    Build 2 (long-press icon → Scan Barcode, cold and warm).
+M6. ~~Torch button~~ — done 2026-12-05; test on Build 2.
 M7. Remaining TestFlight builds: bump the Build number each time.
 
 ### Web / backend

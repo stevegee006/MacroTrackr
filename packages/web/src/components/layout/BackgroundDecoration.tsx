@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 
 // The dark-mode emerald glow at the top of every page. Pure decoration — a
@@ -10,8 +11,14 @@ import { Capacitor } from '@capacitor/core';
 // native modal (e.g. the MLKit camera) closes and re-triggers the compositor.
 //
 // Skip it entirely in native. The dark #030712 background is clean on its own.
+//
+// The native check runs after mount, not during render: the static export
+// prerenders this as web (glow present), so returning null on the first
+// native render was a hydration mismatch — React error #418 on every launch.
 export function BackgroundDecoration() {
-  if (Capacitor.isNativePlatform()) return null;
+  const [isNative, setIsNative] = useState(false);
+  useEffect(() => setIsNative(Capacitor.isNativePlatform()), []);
+  if (isNative) return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-0 hidden dark:block">
       <div className="absolute -top-40 left-1/2 h-96 w-96 -translate-x-1/2 rounded-full bg-emerald-500/5 blur-3xl" />

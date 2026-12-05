@@ -1,7 +1,7 @@
 // Native-app lifecycle handlers for two jobs that both live on the
 // Capacitor App plugin's `appStateChange` event:
 //
-//   1. Home-screen quick-action pickup. The Swift AppDelegate writes
+//   1. Home-screen quick-action pickup. The Swift SceneDelegate writes
 //      "scan" to UserDefaults under `pendingQuickAction` whenever the
 //      user long-presses the app icon and taps the Scan Barcode item.
 //      This lives in UserDefaults because the webview may not be ready
@@ -46,18 +46,13 @@ export function installAppLifecycleHandlers(
     try {
       const { Preferences } = await import('@capacitor/preferences');
       const { value } = await Preferences.get({ key: PENDING_ACTION_KEY });
-      // eslint-disable-next-line no-console
-      console.log('[MacroTrackr] tryConsume: pendingQuickAction =', value);
       if (value === 'scan') {
         await Preferences.remove({ key: PENDING_ACTION_KEY });
-        // eslint-disable-next-line no-console
-        console.log('[MacroTrackr] routing to /scan');
         onQuickAction('/scan');
         return true;
       }
-    } catch (e) {
-      // eslint-disable-next-line no-console
-      console.log('[MacroTrackr] tryConsume error:', e);
+    } catch {
+      // Preferences unavailable — nothing to consume.
     }
     return false;
   }

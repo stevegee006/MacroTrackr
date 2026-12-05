@@ -7,11 +7,16 @@ FROM base AS deps
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/web/package.json ./packages/web/
 COPY packages/shared/package.json ./packages/shared/
+# The web app imports the local HealthKit Capacitor plugin (a no-op on web),
+# so the workspace package must be present to install and build.
+COPY packages/healthkit/package.json ./packages/healthkit/
 RUN pnpm install --frozen-lockfile
 
 # Development target
 FROM deps AS development
 COPY packages/shared/ ./packages/shared/
+COPY packages/healthkit/ ./packages/healthkit/
+RUN pnpm --filter @macrotracker/healthkit build
 COPY packages/web/ ./packages/web/
 EXPOSE 3000
 CMD ["pnpm", "--filter", "@macrotracker/web", "dev"]
@@ -20,9 +25,11 @@ CMD ["pnpm", "--filter", "@macrotracker/web", "dev"]
 FROM deps AS build
 COPY tsconfig.base.json ./
 COPY packages/shared/ ./packages/shared/
+COPY packages/healthkit/ ./packages/healthkit/
 COPY packages/web/ ./packages/web/
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @macrotracker/shared build
+RUN pnpm --filter @macrotracker/healthkit build
 RUN pnpm --filter @macrotracker/web build
 
 # Production

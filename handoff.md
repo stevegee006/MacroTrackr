@@ -1,0 +1,1381 @@
+# HANDOFF — MacroTrackr
+
+_Last updated: 2026-12-05 (through `dbe3333` on the **`mobile` branch** — a
+native iOS app built with Capacitor 8 around the existing Next.js frontend,
+now **live on TestFlight (internal testing only)** as build 1.0 (1). Covers:
+the static-export build target, a local HealthKit plugin, a native AVFoundation
+barcode scanner, a long-press quick-action sheet, and the home-screen shortcut.
+See "iOS app (Capacitor)" and sharp edges #49–#62. The web/PWA sections below
+were last revised 2026-05-03 and are still accurate for `main`.
+Written as a handoff for the next engineer (or AI session) picking this up.
+The user-facing feature list and setup instructions live in
+[README.md](README.md); **this file is about intent, state, and sharp edges** —
+the things you would otherwise have to rediscover by breaking something._
+
+> **Working on the iOS app? Read #49–#62 first.** If you only read three:
+> **#49** (a Capacitor plugin compiled into the App target is never
+> auto-registered — the native scanner silently fell back to the web scanner
+> for six commits because of this), **#50** (`packages/web/ios/` is not in
+> git; `scripts/ios-configure.mjs` is the source of truth for every native
+> file we touch), and **#53** (the Mac must run `pnpm install && pnpm
+> cap:sync` after every pull, or new plugins and Swift changes don't land).
+>
+> **Read sharp edges #30–#48 before touching OpenFoodFacts, iOS splash assets,
+> passkeys, AI ingest, the docker entrypoint, or anything that reads a Redis
+> cache.** Those are the ones that cost the most time. If you only read three:
+> **#30–#33** (OFF search is a swamp — v2 endpoints return HTML 503, legacy
+> cgi works, search-a-licious does OR matching so "Subway cold cut" returned
+> German deli meat until the two-query fix), **#40** (splash images bake into
+> the iOS home-screen icon so a redeploy does nothing; version the filename
+> as `v2-…` or reinstall), and **#5** (the docker entrypoint's `db push`
+> fallback silently drifts your schema when a migration fails).
+>
+> **No test suite exists.** All verification is by TypeScript, `next build`,
+> and the author using the deployed app.
+
+## Goal
+
+A self-hosted, privacy-first macro nutrition tracker for Steve Gee, run as an
+installable PWA against his own Docker stack. Sibling project to FitTrackr
+(same author, same stack choices, same server) — the two apps are deliberately
+separate deployments that happen to share a parent domain, which was the
+source of the most recent sharp edge (passkeys, #4).
+
+Design stance: real production app, not a toy — Postgres + Redis + JWT auth +
+multi-user + admin panel. But it has **one real user**, so throughput and
+horizontal scaling have never been a design constraint, and several places
+assume a single API replica (noted below). AI features are **bring-your-own-key**
+per user; no vendor key is ever baked in.
+
+The primary use case that drives UX decisions: **logging a food on a phone,
+one-handed, while sitting at a restaurant table or standing in a kitchen.**
+That is why the serving-size field accepts math expressions, number inputs
+auto-select on focus, macro pill badges color-code every row at a glance, and
+the dashboard's quick-add strip suggests foods based on the current meal time.
+Anything that adds a tap or forces a keyboard toggle in the log flow is a
+regression.
+
+## How to run
+
+```bash
+cd D:\dev\MacroTracker
+pnpm install
+pnpm dev              # turbo: api on :4000, web on :3000
+```
+
+Requires a reachable Postgres + Redis (`DATABASE_URL`, `REDIS_URL`). For a
+full local stack:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+```
+
+| Command | Does |
+|---|---|
+| `pnpm dev` | turbo dev, all packages, hot reload |
+| `pnpm build` | turbo build (api → dist, web → .next) |
+| `pnpm db:migrate` | `prisma migrate dev` — **interactive, prompts for a name** |
+| `pnpm db:push` | `prisma db push` — schema sync without a migration |
+| `pnpm db:seed` | seed sample food items |
+| `pnpm db:studio` | Prisma Studio |
+
+**Migration gotcha:** `pnpm db:migrate` is `migrate dev` and will sit there
+asking for a migration name — it is for authoring migrations, not applying
+them. To apply existing migrations to a deployed DB use
+`cd packages/api && npx prisma migrate deploy`. In practice you rarely need
+to: see "Deployment" below, the container migrates itself on boot.
+
+## Deployment
+
+Docker Hub images built by GitHub Actions on every push to `main`:
+`geaves006/macrotrackr-api` and `geaves006/macrotrackr-web`, tags `latest` +
+branch + sha. Runs as a **Portainer stack** — db, redis, api, web. "Pull and
+redeploy" in Portainer (with **"Re-pull image and redeploy" ON**) is the entire
+update procedure — without that toggle it recreates the containers from the
+cached image and nothing changes.
+
+Live at `macros.geehive.com` / `macros-api.geehive.com`. Fastify is built with
+`trustProxy: true`, so a reverse proxy sits in front of the API.
+
+**`packages/api/docker-entrypoint.sh` runs migrations on every container
+start** (`prisma migrate deploy`), so a redeploy applies pending migrations
+with no manual step. See sharp edge #5 — its failure handling is dangerous
+and you should know about it before you trust it.
+
+## Architecture
+
+pnpm 10 workspaces + Turborepo. ESM throughout on the API side (`"type":
+"module"`, so **relative imports must carry a `.js` extension** even in
+TypeScript source).
+
+| Package | Role |
+|---|---|
+| `packages/shared` (`@macrotracker/shared`) | Types, Zod schemas, constants. Imported by both api and web — **the contract**. Changing a schema here changes validation on the server and types on the client at once. |
+| `packages/api` (`@macrotracker/api`) | Fastify 5 + Prisma 6, port 4000, prefix `/api/v1`. |
+| `packages/web` (`@macrotracker/web`) | Next.js 15 App Router + React 19 + Tailwind 4 + TanStack Query v5, port 3000. |
+
+### API layout — `packages/api/src`
+
+`index.ts` → `buildApp()` in `app.ts` → seed sample foods → listen on
+`0.0.0.0:API_PORT`. Fastify is created with `trustProxy: true`.
+
+Registration order in `app.ts`: cors → cookie → helmet
+(`contentSecurityPolicy: false`) → rate-limit → prisma → redis → auth. Then
+every route inside one encapsulated plugin at prefix `/api/v1`. Unprefixed:
+`GET /health`, `GET /health/ready` (pings Postgres + Redis).
+
+**Error handler** is the single funnel: `AppError` subclasses → their own
+status + `{error:{code,message}}`; `ZodError` → **422** `VALIDATION_ERROR`;
+anything else → 500 `INTERNAL_ERROR`. Throw typed errors from
+`utils/errors.ts` (`ValidationError` / `UnauthorizedError` / `ForbiddenError` /
+`NotFoundError` / `ConflictError`) and the shape takes care of itself.
+
+**Plugins** (all `fastify-plugin`-wrapped): `prisma.ts` (module-level
+singleton client), `redis.ts` (ioredis), `auth.ts` (`@fastify/jwt` HS256,
+**15 min** access tokens, decorates `fastify.authenticate`).
+
+Routes: `auth/{index,oauth,passkey,sso}`, `users`, `food/{index}`,
+`food-log/{index}`, `macro-plan`, `meal-plan`, `measurements`,
+`progress-photos`, `admin`.
+
+Services (`src/services/`) hold the business logic; routes are thin. Notable:
+
+| File | Purpose |
+|---|---|
+| `auth.service.ts` | Login, register, token rotation, password reset |
+| `user.service.ts` | Profile CRUD, settings, age calc from birthday |
+| `food.service.ts` | Food CRUD, barcode lookup orchestration (DB → Redis → OFF), search (local + external merged), AI scan, food estimation |
+| `food-log.service.ts` | Log CRUD, daily summaries, range queries, **frequent foods by meal type** (new) |
+| `food-ingest.service.ts` | **Admin AI bulk-import** (PDF/images/CSV → FoodItems), custom CSV parser, JSON-repair for truncated AI responses |
+| `measurement.service.ts` | Body measurements with **weight auto-sync to profile** |
+| `progress-photo.service.ts` | Encrypted photo paths (AES-256-GCM), file GC left to users |
+| `macro-plan.service.ts` | AI macro-target generation |
+| `meal-plan.service.ts` | AI meal-plan generation |
+| `ai-provider.service.ts` | Multi-provider AI abstraction — the only place that talks to OpenAI/Anthropic/Gemini |
+| `openfoodfacts.service.ts` | **Rebuilt** — search-a-licious primary, brand-tag via v2, legacy cgi fallback |
+| `usda.service.ts` | USDA FoodData Central integration |
+| `passkey.service.ts` | WebAuthn — rpID is **full hostname** as of `733cf3d` |
+| `admin.service.ts` | Admin CRUD for users, food items |
+| `sso.service.ts` | SAML/OIDC provider management |
+
+### Data model — `packages/api/prisma/schema.prisma`
+
+Postgres, all PKs `uuid @db.Uuid`, snake_case via `@map`/`@@map`. Models:
+`User` (+ `UserProfile`, `UserSettings` 1-1), `Passkey`, `FoodItem`, `FoodLog`,
+`MacroPlan`, `MealPlan`, `BodyMeasurement`, `ProgressPhoto`, `SsoProvider`,
+`AppConfig`.
+
+Key invariants — the non-obvious ones:
+
+- **`UserProfile.weightKg` is display-only now.** It used to be user-editable
+  on the profile form, but is now derived: the latest `BodyMeasurement` with
+  a `weightKg` value auto-updates it via `measurement.service.ts`. The
+  profile form shows it as a read-only chip with "Log via Measurements tab"
+  underneath. **If you re-add a weight input to the profile form you break
+  the invariant** — two writers means the older wins whenever they disagree.
+- **`FoodItem.barcode` is unique**, but for USDA imports it is synthesized as
+  `usda:<fdcId>` — real barcodes look like digits, so a search on a real
+  barcode won't collide. For OFF, we use the actual barcode.
+- **`FoodItem.source` is a `FoodSource` enum** with values `OPENFOODFACTS`,
+  `MANUAL`, `LABEL_SCAN`, `AI_ESTIMATE`, `USDA`, `AI_INGEST`. The last
+  arrived in migration `20250416_add_ai_ingest_source` and is only written
+  by the admin ingest flow. **Adding a value is `ALTER TYPE ADD VALUE`** and
+  it is additive only — you cannot remove or rename in place while any row
+  references it.
+- **`FoodLog` totals are precomputed at write time.** `createLogEntry` takes
+  `servingQty` and `servingSizeG`, multiplies against the food's per-100g
+  values, and stores `totalCalories`/`totalProteinG`/…/`totalSugarG`. Any
+  daily summary is `SUM()` of those columns — the frontend never
+  re-calculates. **Editing a food's per-100g values does not retroactively
+  update logs.** That is deliberate: a food correction should not silently
+  rewrite yesterday's numbers.
+- **`BodyMeasurement` has 12 circumferences plus weight/body-fat/lean-mass**
+  (waist, hip, abdomen, chest, thigh L/R, bicep L/R, neck, calf L/R,
+  shoulder). All are `Float?` — nulls are the norm because most users log 1–3
+  fields per weigh-in.
+- **`ProgressPhoto.filePath` stores ciphertext**, not a path — so it is not
+  queryable or sortable, and it is unrecoverable if `ENCRYPTION_KEY` changes.
+- **`Passkey.counter` is `BigInt`** — convert at every boundary; it is not
+  JSON-serializable by default.
+- `AppConfig` is a generic KV table keyed by `key`.
+
+### Migrations
+
+The MacroTrackr tree mixes hand-numbered migrations (from FitTrackr's
+convention) with Prisma-authored timestamp names. The most recent ones added
+during this session:
+
+| Migration | Does |
+|---|---|
+| `20250411_add_birthdate_measurements_photos` | Adds `birth_date` to `user_profiles`, creates `body_measurements` and `progress_photos` |
+| `20250411_add_bodyfat_leanmass` | Adds `body_fat_pct` and `lean_mass_kg` columns |
+| `20250413_add_weight_to_measurements` | Adds `weight_kg` to `body_measurements` — the column that auto-syncs to profile |
+| `20250416_add_ai_ingest_source` | `ALTER TYPE "FoodSource" ADD VALUE 'AI_INGEST'` |
+
+### Auth
+
+Three separate mechanisms, all landing on the same `User` row.
+
+**Access tokens** — `@fastify/jwt`, HS256, `JWT_SECRET`, **15 minutes**,
+payload `{ sub, email, isAdmin }`. `fastify.authenticate` verifies.
+
+**Refresh tokens are NOT JWTs.** `auth.service.ts` mints random hex bytes,
+SHA-256 hashes them, and stores `refresh:<sha256> → userId` in Redis with a
+**7-day** TTL (**30 days** with `rememberMe`). Refresh **rotates**: the old
+key is deleted and a new pair issued. Logout deletes the key. Passwords are
+bcrypt.
+
+**Passkeys / WebAuthn** — `@simplewebauthn/server`,
+`services/passkey.service.ts`. Registration passes `excludeCredentials`. The
+client origin is stored next to the challenge in Redis so verification
+recomputes an identical rpID/origin.
+
+**rpID is the FULL hostname** as of `733cf3d` — `new URL(origin).hostname`,
+no eTLD+1 stripping. Deliberately: FitTrackr and MacroTrackr live on sibling
+subdomains of the same parent domain, and the old registrable-domain helper
+was making the browser offer FitTrackr's passkeys when logging into
+MacroTrackr and vice-versa. See sharp edge #4. **Every passkey registered
+before that commit is dead** and must be re-registered — there is no
+migration for this, just a user-facing "your passkey no longer works, log in
+with password and add a new one" flow.
+
+### AI
+
+Three providers, chosen **per user** (`UserSettings.aiProvider`): OpenAI,
+Anthropic, Gemini. Keys are per-user, encrypted at rest, never global. SDKs
+are **dynamically `import()`ed inside each call**, so a missing SDK is a 502
+at request time rather than a boot failure.
+
+`services/ai-provider.service.ts` is the only place that talks to a provider.
+It resolves + decrypts the key for the user's chosen provider, maps a **tier**
+to a concrete model, and normalizes errors.
+
+Entry points: `aiChatCompletion` (text-only, JSON), `aiVisionCompletion`
+(images, JSON), `aiPdfCompletion` (**Anthropic-only**, uses the native
+`document` content type, `maxTokens: 32000`, throws 400 `PDF_NOT_SUPPORTED`
+otherwise). Timeouts 120 s / 180 s for PDF.
+
+**Encryption** — `utils/encryption.ts`: AES-256-GCM, key =
+`Buffer.from(ENCRYPTION_KEY, 'hex')` (hence the 64-hex-char validation),
+random 16-byte IV, format `base64(iv):base64(tag):base64(ciphertext)`. The
+same primitive protects user API keys, SSO secrets, and progress-photo paths —
+**one key, three blast radii**.
+
+### External food sources
+
+Three code paths, none of them turn-key. In order of what actually works:
+
+1. **OpenFoodFacts search-a-licious** (`search.openfoodfacts.org/search`) —
+   the primary text search backend as of `fcf7a4f`. Returns proper products
+   with `hits[]`, brands as `string[]` (not a string — see #33). Does OR
+   matching across query words, which is why we run it **twice in parallel**
+   (once with just the first word for brand hits, once with the full query
+   for text hits) and merge with brand-hits winning priority. See #30.
+2. **OpenFoodFacts v2 brand_tags** (`world.openfoodfacts.org/api/v2/search`)
+   — was being used for brand filtering but has been returning **HTTP 503
+   with HTML error pages** for the duration of this project. Disabled in the
+   current code. May work again in the future. See #31.
+3. **OpenFoodFacts legacy cgi/search.pl** — kept as a fallback. Working, but
+   flaky ranking. Text-only, not brand-aware.
+4. **USDA FoodData Central** (`api.nal.usda.gov`) — requires an API key set
+   by admin. Reliable for branded packaged foods, sparse on restaurants.
+   `dataType: 'Branded,Survey (FNDDS)'` deliberately — recipes and legacy
+   SR data would add noise.
+
+**OFF and USDA are combined in `food.service.ts:searchExternalFoods`**, run
+in parallel, merged into a unified `ExternalSearchResult` shape with a
+`source: 'USDA' | 'OPENFOODFACTS'` tag that drives the badge in the UI.
+Redis cache key is `external:search:v5:<query>:<limit>` — **the `v5` part
+matters, bump it whenever search behavior changes** or old results will keep
+being served for 24 h.
+
+**Restaurant coverage in OFF is poor.** OFF is a packaged-goods database;
+Subway, McDonald's, Chipotle etc. have a handful of items each, most without
+nutrition data. This is a fundamental data-source limitation, not a bug. The
+path for restaurant menus is the **AI Ingest feature in the admin panel** —
+upload the restaurant's own nutrition PDF once and every user gets local
+search results forever. See the admin section.
+
+### Admin AI Ingest — `services/food-ingest.service.ts`
+
+Admins can bulk-add foods from a PDF, one or more images, or a CSV. Two-step
+flow, review-then-approve:
+
+1. `POST /admin/food-items/ingest/parse` — accepts one of three shapes
+   (`{type: 'pdf'|'images'|'csv', data}`), runs the appropriate parser, and
+   returns a `ParsedFoodItem[]` array **without saving anything**.
+2. `POST /admin/food-items/ingest/import` — accepts the (possibly edited)
+   array and bulk-creates FoodItem rows.
+
+Body limit is **25 MB** to fit large PDFs. Deduplication is
+case-insensitive on `(name, brand)` — an admin importing Subway twice gets
+`{ created: 0, skipped: 42 }` the second time.
+
+**PDF parsing is Anthropic-only** — uses the native `document` content type.
+`maxTokens: 32000` because Subway's PDF alone has 100+ items and each item's
+JSON is 250–400 tokens. **JSON responses are aggressively repaired** — if
+the model runs out of tokens mid-object, `repairTruncatedArray()` walks the
+response tracking brace depth and closes the array at the last complete
+object. Better to save 80 of 100 items than to error out entirely. See
+sharp edge #37.
+
+**CSV parser is hand-written** (~30 lines, no dependency). Handles quoted
+fields, tolerates a variety of header aliases (`name`/`product_name`,
+`calories`/`kcal`, `carbs`/`carbs_g`). Requires at minimum `name` and
+`calories` columns. See sharp edge #35.
+
+### Environment variables
+
+Validated by Zod in `packages/api/src/config/env.ts`, which logs field errors
+and `process.exit(1)` **at import time** if anything is missing.
+
+| Var | Required | Notes |
+|---|---|---|
+| `DATABASE_URL` | **yes** | |
+| `JWT_SECRET` | **yes** | min 32 chars |
+| `JWT_REFRESH_SECRET` | **yes** | min 32 chars — validated, never read (refresh tokens are opaque random) |
+| `ENCRYPTION_KEY` | **yes** | 64 hex chars (32-byte key) |
+| `NODE_ENV` | no | def `development` |
+| `API_PORT` | no | def 4000 |
+| `REDIS_URL` | no | def `redis://localhost:6379` |
+| `FRONTEND_URL` | no | def `http://localhost:3000`; drives CORS + OAuth redirects |
+| `API_BASE_URL` | no | def `http://localhost:4000`; drives OAuth/SSO callback URLs |
+| `GOOGLE_CLIENT_ID` / `_SECRET` | no | both required together or the whole OAuth plugin no-ops |
+| `USDA_FDC_API_KEY` | no | Actively used by the external food search. Admin can also set it via `AppConfig` |
+
+`DATA_DIR` (progress photos) is read straight from `process.env` in
+`progress-photo.service.ts` with a `'./data'` fallback. A typo silently writes
+progress photos to a relative directory lost on container restart unless
+volume-mounted.
+
+Frontend uses `NEXT_PUBLIC_API_URL`.
+
+### Web layout — `packages/web/src`
+
+Next.js 15 App Router, `output: 'standalone'`. **Practically the entire app
+is `'use client'`** — treat it as an SPA that happens to be built with Next.
+
+Provider nesting in `app/layout.tsx`: `ThemeProvider > QueryProvider >
+AuthProvider`.
+
+| URL | Purpose |
+|---|---|
+| `/` | Client redirect gate → `/dashboard` or `/login` |
+| `/login`, `/register`, `/change-password` | Auth. Login and register both have password eye toggles (as of this session); register has a confirm-password field with live mismatch feedback |
+| `/oauth-callback` | Exchanges `?code` for tokens |
+| `/dashboard` | Macro rings + streak, **smart contextual greeting** (birthday, protein-on-target, streak milestones, etc.), **quick-add strip of common foods for the current meal time**, today's log with pill badges |
+| `/log` | Date-navigable food log grouped by meal type, edit/delete/move to another meal, macro pill badges on each meal header and each entry |
+| `/scan` | The add-food page: Search / Barcode / Label / Manual / AI Estimate tabs. Search has Saved-Foods and Restaurant-&-Brands (USDA + OFF) sub-tabs |
+| `/nutrition` | AI-generated macro plans and meal plans |
+| `/trends` | **Nutrition tab**: 7-day macro bar charts. **Body tab**: 30-day line charts for weight, body fat, lean mass, plus circumferences that have data. Smooth catmull-rom curves with data-point dots, not the earlier jagged straight lines |
+| `/profile` | Four tabs: Bio (with Profile/Measurements sub-tabs), Photos, Security, Settings. Weight on the profile is **read-only** — synced from measurements |
+| `/admin` | Admin-only, 5 tabs: stats, users, food, sso, settings. Food tab has the collapsible **AI Ingest** card at the top |
+
+### Auth-code handoff
+
+Google OAuth and SSO never put tokens in the URL. `auth.service` stores
+`authcode:<hex> → {accessToken, refreshToken}` in Redis for **60 s, single
+use**, redirects to `${FRONTEND_URL}/oauth-callback?code=…`, and the SPA
+calls `POST /auth/exchange-code`.
+
+### Frontend auth & networking
+
+`src/lib/api-client.ts` is the entire networking layer.
+
+- **The access token lives in a module-level `let accessToken` variable** —
+  never persisted, so it is lost on every reload.
+- **The refresh token lives in `localStorage['refreshToken']`** — XSS-exposed;
+  there is no httpOnly-cookie option.
+- On mount `AuthProvider` reads the stored refresh token, calls
+  `POST /auth/refresh`, sets both, then `GET /users/me`. **A cold PWA launch
+  therefore always requires network before anything renders.**
+- `apiFetch` sets `Content-Type: application/json` **only when a body
+  exists** — deliberate, to avoid Fastify empty-body JSON parse errors.
+- `deriveApiUrl()` order: `NEXT_PUBLIC_API_URL` → a hostname heuristic
+  (`macros.geehive.com` → `macros-api.geehive.com`) → `http://localhost:4000/api/v1`.
+  `NEXT_PUBLIC_*` is **inlined at build time**, so changing it at runtime in
+  the container does nothing.
+- On 401 with an access token present it refreshes and retries once.
+
+### The food logger — `app/(dashboard)/log/page.tsx`
+
+Grouped by meal type. Each meal card has a colored left bar (amber/blue/
+purple/rose for breakfast/lunch/dinner/snack). The meal header shows totals
+as **pill badges** (green calories, red protein, amber carbs, blue fat).
+Individual entries have the same pill treatment. Editing an entry opens an
+inline form with **`MathInput`** for serving-size — you can type `150-32` and
+it evaluates to 118. Operator buttons appear above the field on focus for
+mobile number pads.
+
+### The dashboard — `app/(dashboard)/dashboard/page.tsx`
+
+Three things worth knowing:
+
+1. **The greeting is contextual** — checks birthday against today's MM-DD
+   for "Happy Birthday!", then macro state (protein on target, protein close,
+   calories over, calories close, low protein warning), then streak
+   milestones (3/7/14/30+ days), then time-of-day fallbacks (good morning
+   / afternoon / evening). All computed client-side from data already
+   fetched; no extra API call.
+2. **Quick-add strip pulls from `GET /food-log/frequent?mealType=…`** —
+   returns the user's most-logged foods for the current meal window
+   (before 10am → breakfast, 10–2 → lunch, 2–5 → snack, after 5 → dinner).
+   Tapping a chip pre-fills the scan page.
+3. **`MacroRings` share button generates a high-DPI (3×) PNG** with the
+   rings, fiber/sugar/streak pill badges, and a "macrotrackr" wordmark.
+   Uses `canvas.toBlob` + `navigator.share` with files.
+
+### PWA
+
+- `@serwist/next` generates `public/sw.js` from `src/sw.ts` at build.
+- **Splash screens live at `public/splash/v2-*.png`** — the `v2-` prefix is
+  cache-busting. iOS caches splash images against the installed home-screen
+  icon, and neither a redeploy nor Safari "Clear website data" invalidates
+  them. When the splash needs to change, **rename the file** and update the
+  media-query links in `app/layout.tsx`. See sharp edge #40.
+- Every iPhone shipping through 2026 has a media query — 15/15 Pro/Pro Max,
+  16/16 Plus/Pro/Pro Max, iPad Air/Pro/mini. All are portrait-only.
+- **`apple-mobile-web-app-capable` is hand-written in `<head>`** because
+  Next only emits the modern `mobile-web-app-capable`. iOS still checks the
+  Apple-prefixed name for splash-screen support. See sharp edge #41.
+
+### Tutorial
+
+`hooks/useTutorial.ts` + `components/tutorial/`. **14 declarative steps**
+(rewritten during this session — up from 12) covering: welcome → macro rings
+→ smart quick-add → the 5 ways to add food → search → logging flow →
+navigating between days → food entries and pill badges → trends
+(Nutrition + Body tabs) → AI macro & meal plans → profile & biometrics →
+body measurements & progress photos → sharing macro rings → finish. Pages
+opt in by tagging elements `data-tutorial="key"`. It auto-starts 600 ms
+after mount unless the completion flag is set. Restart from
+Profile → Settings.
+
+**If you rename or remove a `data-tutorial` attribute, the tour silently
+stalls on that step.**
+
+### iOS app (Capacitor) — `mobile` branch
+
+**Merged to `main` 2026-12-05** (merge commit, history kept). Keep
+developing iOS on `main` or a fresh branch; `mobile` is done.
+The same Next.js app is bundled into a native iOS shell; there is no separate
+mobile codebase.
+
+**Build split: Windows authors, Mac builds.** Code is written on the Windows
+machine (`D:\dev\MacroTracker`) and pushed; the Mac
+(`~/MacroTrackr/packages/web`) pulls and builds in Xcode. The loop is:
+
+```bash
+# on the Mac, after every pull
+git pull && pnpm install && pnpm cap:sync
+# then Xcode: Product → Clean Build Folder (⇧⌘K) if any Swift/storyboard changed, then Run
+```
+
+`pnpm cap:sync` (in `packages/web`) chains: `build:mobile` (builds
+`@macrotracker/shared` and `@macrotracker/healthkit`, then
+`NEXT_MOBILE=1 next build` → static export to `out/` with
+`NEXT_PUBLIC_API_URL=https://macros-api.geehive.com/api/v1` baked in) →
+`generate-brand-assets.mjs` → **`ios-configure.mjs`** → `cap sync ios` →
+`capacitor-assets generate`.
+
+**`capacitor.config.ts`** (`packages/web`): appId `com.geehive.macrotrackr`,
+`webDir: 'out'`, `contentInset: 'never'` (the CSS handles safe areas), and
+`server.hostname: 'macros.geehive.com'` + `iosScheme: 'https'` so the WKWebView
+sends `Origin: https://macros.geehive.com` and the existing API CORS allowlist
+accepts it with no server change. Native SplashScreen is hidden manually from
+`AppSplash.tsx` so the HTML "ignite" animation is visible.
+
+**`scripts/ios-configure.mjs` is the source of truth for native files.** The
+`ios/` folder is generated and **not committed** (#50), so every native change
+is written by this script on each sync, idempotently:
+
+| Writes / patches | Why |
+|---|---|
+| Podfile platform + pbxproj `IPHONEOS_DEPLOYMENT_TARGET` → 17.0 | Leftover from MLKit; could drop to ~15.5 now MLKit is gone |
+| Info.plist: camera + HealthKit usage strings, `UIStatusBarStyle` light, `UIApplicationShortcutItems` (Scan Barcode) | |
+| `App.entitlements` + `CODE_SIGN_ENTITLEMENTS` in pbxproj | HealthKit needs both or the prompt never appears |
+| **`SceneDelegate.swift` — rewritten whole from a template** | Quick-action handlers. Regex patching corrupted it once (#55) |
+| **`MacroTrackerBarcodeScannerPlugin.swift` — rewritten whole** | The native scanner plugin **and** `MainViewController` |
+| **`Main.storyboard`** root controller → `MainViewController` (module `App`) | Registers the scanner plugin (#49) |
+
+**Native pieces:**
+
+- **HealthKit** — `packages/healthkit` is a **local npm workspace package**
+  (`@macrotracker/healthkit`, podspec `MacrotrackerHealthkit`), so Capacitor
+  auto-discovers it. Reads today's `ActiveEnergyBurned`, writes logged meals as
+  dietary samples. JS side: `src/lib/healthkit.ts`,
+  `components/health/AppleHealthCard.tsx`. Burn is shown as a **deficit**, not
+  added to the calorie budget (deliberate, commit `1b3f9c8` — "I burned 400 so
+  I can eat 400 more" works against a deficit).
+- **Barcode scanner** — `MacroTrackerBarcodeScannerPlugin` (JS name
+  `NativeBarcodeScanner`), ported from openNutrition's `OnScanPlugin`: pure
+  AVFoundation, `AVCaptureMetadataOutput`, EAN-13/8, UPC-A/E, fullscreen modal
+  via `bridge.viewController.present(.fullScreen)`, emerald reticle, ✕ to
+  cancel (rejects `"scan canceled"`, which JS treats as null). Uses the
+  **triple / dual-wide virtual camera** zoomed to the wide lens so iOS can drop
+  to the ultra-wide macro lens up close (#58). JS wrapper
+  `src/lib/native-barcode.ts`; `components/scanner/BarcodeScanner.tsx` uses it
+  when `Capacitor.isPluginAvailable('NativeBarcodeScanner')`, else falls back to
+  html5-qrcode (desktop/web only).
+- **Quick-action sheet** — long-press (500 ms, native `touchstart`/`touchend`
+  listeners, #57) the green center Home button in `BottomNav` → bottom sheet
+  (`components/layout/QuickActionMenu.tsx`) with Search / Scan / Label tiles →
+  `/scan?tab=…`. Arriving with `?tab=barcode` auto-opens the camera. Sheet
+  values copied from openNutrition's `Sheet` primitive: 22px corners, 36×5
+  grabber, 0.4 scrim + 2px blur, 340 ms open / 260 ms settle,
+  `cubic-bezier(0.32,0.72,0,1)`, drag engages after 6px, dismiss on >120px or
+  a >0.5 px/ms flick past 30px. **Colours are inline styles** (#59).
+- **Home-screen shortcut** — long-press the app icon → "Scan Barcode".
+  `SceneDelegate` writes `pendingQuickAction = "scan"`;
+  `src/lib/app-lifecycle.ts` reads it via `@capacitor/preferences` on launch and
+  on each `appStateChange` resume (retries at 0/150/400/800 ms) and routes to
+  `/scan`. **Not confirmed working** — see current state.
+- **Resume recovery** — `app-lifecycle.ts` hard-reloads the webview if the app
+  was backgrounded >30 min, because iOS kills the WebContent process under
+  memory pressure and leaves a blank screen.
+
+**Distribution:** TestFlight, **internal testing only** — the author does not
+want Apple review yet (#62).
+
+---
+
+## Things that failed / sharp edges (learn from these)
+
+Ordered roughly by damage-per-effort of ignoring them.
+
+### Deployment
+
+1. **The docker entrypoint's `db push` fallback silently drifts your
+   schema.** `docker-entrypoint.sh` runs `prisma migrate deploy`; if that
+   fails, it falls through to `prisma db push --skip-generate`; if THAT
+   fails, it prints `WARNING: db push also failed, starting anyway` and boots
+   regardless. `db push` can silently destructively reshape the schema, and
+   the last branch runs the API against an unmigrated DB. **If something is
+   mysteriously broken after a redeploy, read the container's startup log
+   before anything else.** Consider making it fail hard.
+
+2. **Portainer redeploy needs the "Re-pull image" toggle.** Without it, the
+   stack recreates containers from the cached image and nothing changes.
+   This has already burned a "still broken after deploy" investigation.
+
+3. **The API build is the only real gate.** No test framework, no linter
+   (unless `next lint` counts and it doesn't do much without an eslint
+   config). TS strict mode is the safety net; don't `any`-cast past it.
+
+4. **Passkeys were cross-app leaking to a sibling deployment.**
+   `passkey.service.ts` had a `getRegistrableDomain()` helper that stripped
+   subdomains to eTLD+1 (`macros.geehive.com` → `geehive.com`). MacroTrackr
+   and FitTrackr are separate apps on separate subdomains of the same
+   parent, so they ended up sharing one rpID — and the browser offered the
+   wrong app's passkeys. Fixed by using `url.hostname` directly (commit
+   `733cf3d`). **Passkeys registered under the old rpID are dead and must
+   be deleted and re-registered.** Do not "simplify" this back to a
+   registrable-domain helper.
+
+5. **rpID/origin are derived from client-controlled headers** (`Origin`,
+   with a `Referer` fallback) and there is **no allowlist** checking the
+   derived hostname is one this deployment actually serves. Design intent
+   is fine; the missing allowlist is a real gap.
+
+### Security
+
+6. **`isAdmin` is baked into the 15-minute access token** and the admin
+   hook reads it from the token, never the DB. Revoking admin leaves a
+   working admin token for up to 15 minutes.
+
+7. **`ENCRYPTION_KEY` rotation is unimplemented and destructive.** Rotating
+   it orphans every user API key, every SSO cert/secret, and every
+   `ProgressPhoto.filePath` — the photo files become both unreachable *and*
+   undeletable through the API.
+
+8. **Rate limiting is in-process, not Redis-backed**, despite Redis being
+   right there. Multiplies by replica count.
+
+9. **`decrypt()` does no format validation** — a malformed value throws a
+   raw crypto error into the generic 500 handler instead of a typed error.
+
+10. **Progress-photo files are never GC'd on user deletion.** `deleteUser`
+    is a plain `prisma.user.delete`; the rows cascade but
+    `DATA_DIR/progress-photos/<userId>/` stays on disk forever.
+
+### Correctness / data
+
+11. **`UserProfile.weightKg` has two potential writers.** It used to be
+    user-editable on the profile form. It is now derived from the latest
+    `BodyMeasurement.weightKg` (auto-synced by `measurement.service.ts`
+    after a create). **If you re-add a weight input to the profile form,
+    they will race** — whichever writes last wins, and the older value can
+    silently overwrite the newer one. The read-only display + "Log via
+    Measurements tab" copy is the invariant.
+
+12. **The Nutritionix/USDA/OFF search-envelope shapes disagree by
+    endpoint.** Most routes return `{ data }`, list endpoints return
+    `{ data, pagination: { page, limit, total, totalPages } }`, and the
+    measurements/photos range endpoints return `{ data, meta: { page,
+    totalPages } }`. Frontend hooks assume the specific shape their
+    endpoint uses. Do not "unify" without checking every consumer — this
+    already caused a "why is nothing showing" bug during body-measurements
+    build-out.
+
+13. **`FoodLog` totals are precomputed and not re-derived.** If someone
+    edits a `FoodItem`'s per-100g values, existing logs keep the old
+    numbers. Correct behavior — a data fix should not silently rewrite
+    yesterday — but worth knowing when someone asks "why didn't my summary
+    change".
+
+14. **Birthday input takes ISO date strings, profile stores as `DateTime
+    @db.Date`.** The frontend must slice `p.birthDate` to `YYYY-MM-DD`
+    (`.slice(0, 10)`) before feeding an `<input type="date">`, or the
+    picker renders blank. This bit twice.
+
+### External data / search — the OpenFoodFacts saga
+
+15. **OFF is not a restaurant database.** It is a packaged-goods database
+    with light coverage of restaurant items (Subway, McDonald's, etc.),
+    most without nutrition data. If a user is asking "why can't I find
+    Subway Cold Cut", the answer is that OFF does not have it — the AI
+    Ingest feature (admin, PDF upload) is the path for restaurant
+    coverage.
+
+16. **OFF has three search endpoints and only two of them work.** The
+    saga in ranked order:
+    - `search.openfoodfacts.org/search` (**search-a-licious**) — works,
+      returns proper JSON with a `hits[]` array and full nutrition data
+      when it exists. Does **OR matching** across query words though —
+      "subway cold cut" matches items with "cold" or "cut" alone, so
+      German Rewe/Aldi deli products beat Subway items in ranking.
+      Solution: run this query **twice in parallel**, once with just the
+      first word (`subway`) and once with the full query, merging with
+      first-word results winning priority.
+    - `world.openfoodfacts.org/api/v2/search?brands_tags=…` (v2 brand
+      filter) — was returning **HTTP 503 with HTML error pages** for
+      the entire duration of this project. Disabled in current code;
+      may work again in the future.
+    - `world.openfoodfacts.org/cgi/search.pl` (legacy) — works, kept as
+      a fallback. Text-only.
+
+17. **The OFF User-Agent has to be a valid URL.** Was originally
+    `MacroTrackr/1.0 (https://github.com/macrotrackr)` — a fake URL. OFF
+    may throttle or block requests with invalid contact URLs; fixed to
+    point at the real repo. Not proven to be the cause of any specific
+    outage but worth keeping honest.
+
+18. **OFF endpoints return HTML on error, not JSON.** Even with `200`
+    status codes, `world.openfoodfacts.org` returns a maintenance page
+    when the backend is down. `fetchOff()` now detects `<!DOCTYPE` /
+    `<html` prefixes and treats them as empty responses rather than
+    trying to `JSON.parse` an HTML error page.
+
+19. **search-a-licious returns `brands` as an array `["Subway"]`, not a
+    string.** My mapping originally passed the array through as-is,
+    breaking the brand display in the UI. `openfoodfacts.service.ts`
+    normalizes it to a comma-separated string.
+
+20. **The brand tag is only the first word.** `toBrandTag("Subway,
+    Italian BMT")` used to produce `subway-italian-bmt`, which is not a
+    real OFF brand tag. Fixed to use only the first word (`subway`).
+
+21. **Relevance filtering keeps out irrelevant results.** After all the
+    above, the merged results are filtered with an `isRelevant()` check —
+    the name/brand must contain at least one significant query word
+    (3+ chars, not a stopword). Without this, the OFF text-search
+    returned generic European deli meat when the query was "Subway
+    Cold Cut". **If you widen this filter, keep the stopword list in
+    mind** — "cold", "hot", "sandwich" are all filtered out because
+    they match too broadly.
+
+22. **Cache keys are versioned** (`external:search:v5:<query>:<limit>`).
+    Bump the version whenever search behavior changes or 24 hours of
+    stale results will be served after deploy. This bit exactly this way
+    on `v3` and `v4`.
+
+### AI ingest
+
+23. **PDF ingest is Anthropic-only.** Uses the native `document` content
+    type. `aiPdfCompletion` throws 400 `PDF_NOT_SUPPORTED` if the user's
+    provider is OpenAI or Gemini. The error message tells them to switch
+    provider in settings.
+
+24. **A 100-item PDF hits token limits.** Subway's PDF alone would
+    truncate at 8000 output tokens (each item's JSON is ~250–400
+    tokens). Bumped to 32000 — Claude Sonnet supports up to 64k output
+    tokens. If you see truncation again, bump further.
+
+25. **AI JSON responses get truncated and need repair.** Even with 32k
+    tokens, a truncated response leaves an unbalanced JSON array.
+    `repairTruncatedArray()` walks the response tracking brace depth
+    and closes the array at the last complete object. Better to save 80
+    of 100 items than error out entirely. Falls back to `AI_PARSE_ERROR`
+    with a helpful "try splitting the document" message.
+
+26. **CSV parser is hand-written and permissive with headers.** Accepts
+    aliases: `name`/`product_name`/`food_name`, `calories`/`kcal`/`cal`,
+    `carbs`/`carbs_g`/`carbohydrates`. Requires at minimum `name` and
+    a calorie column. See `CSV_HEADER_ALIASES` in
+    `food-ingest.service.ts` — extend it there.
+
+27. **Ingest deduplicates on `(name, brand)` case-insensitively.**
+    Importing the same PDF twice returns `{ created: 0, skipped: N }`.
+    If you want dedup to consider anything else (e.g. serving size), do
+    it in `bulkImportFoods` — the check is a single `findFirst`.
+
+### iOS / PWA
+
+28. **iOS caches `apple-touch-startup-image` against the installed
+    app.** A redeploy does not update the splash screen; deleting Safari
+    website data does not update it; a device restart does not update
+    it. The home-screen icon must be **deleted and re-added** — and even
+    then, iOS may serve the cached image for the same URL. The
+    working fix is to **rename the file** so the URL changes.
+    `public/splash/*.png` is now `public/splash/v2-*.png`. If you change
+    the splash, bump to `v3-…`.
+
+29. **`apple-mobile-web-app-capable` must be in `<head>` manually.**
+    Next.js only emits the modern `mobile-web-app-capable`. iOS Safari
+    still checks the Apple-prefixed name to enable standalone mode and
+    splash screens. Without it, tapping the home-screen icon opens
+    inside Safari with the URL bar visible, and no splash appears. The
+    tag is hand-written in `app/layout.tsx`.
+
+30. **Splash design mismatch.** The generator script uses `sharp` +
+    librsvg, which does not resolve `system-ui` — it silently falls back
+    to a monospace font. **Name real fonts** (`Arial, Helvetica, sans-
+    serif`) in anything sharp will rasterize. The wordmark also uses
+    two-tone styling ("macro" bold `#f3f4f6` + "trackr" light `#6b7280`)
+    to match the login page logo.
+
+31. **The reverse proxy read timeout matters for AI requests.** AI calls
+    take 30–120+ seconds. If the proxy in front of the API has a shorter
+    timeout, the browser sees a `NETWORK_ERROR` rather than a 504. If
+    an AI call fails with "Could not reach the server", check the proxy
+    config before the code.
+
+### Frontend
+
+32. **The PWA is offline-shell, not offline-first.** Service worker
+    caches JS/CSS/fonts/icons so the UI loads fast; every actual data
+    call still requires network. Do not claim "works offline" — it
+    doesn't. There is no IndexedDB, no sync queue, no mutation
+    replay.
+
+33. **The service worker is disabled in development.** Anything
+    PWA-shaped (install, splash, offline behavior) can only be tested
+    against a built or deployed instance.
+
+34. **Number inputs auto-select on focus.** `Input.tsx` sets
+    `onFocus={(e) => e.target.select()}` for `type="number"` and
+    `MathInput` does the same. If you build a new input primitive,
+    preserve this — the alternative is manual "select all" gestures
+    every time you want to overwrite a value.
+
+35. **`MathInput` reserves space for the operator buttons.** Uses
+    `max-h-8`/`max-h-0` and `pb-1.5`/`pb-0` transitions rather than
+    conditional render, or the input's border gets partly clipped when
+    the buttons disappear on blur.
+
+36. **Password inputs need `type="text"` when visible.** Toggling
+    visibility works by swapping the type. The login and register pages
+    both do this inline; there is no shared `PasswordInput` primitive.
+    Keep them in sync if the pattern grows.
+
+37. **Weight is read-only on the profile form.** The form displays
+    `form.weightKg` in a gray box with "Log via Measurements tab"
+    underneath. The submit handler no longer sends `weightKg` in the
+    PUT body. **Do not add a weight input to the profile form** —
+    measurements is the authoritative writer.
+
+### Tooling hazards in this workspace
+
+38. **The primary working directory may be `D:\dev\FitTrackr`, not
+    MacroTracker, depending on session.** This bites the same way it
+    does in FitTrackr:
+    - Bare `git status` can silently report the wrong repository. Use
+      `git -C /d/dev/MacroTracker` or `cd` first, sanity-check
+      `git remote -v`.
+    - `gh` resolves the wrong repo for the same reason. Pass
+      `-R stevegee006/MacroTrackr` explicitly.
+    - `preview_start` resolves `.claude/launch.json` from the primary
+      working directory. A browser check run that way may be measuring
+      the wrong app entirely.
+
+39. **The API cannot be verified in this dev environment.** No local
+    Postgres, no local Redis. TypeScript, `next build`, and unit tests
+    over pure logic are the only local gates. Everything else is
+    verified by the author using the deployed app.
+
+40. **`curl` is your friend for third-party integrations.** The OFF
+    saga was resolved by actually hitting the endpoints my code was
+    using and looking at the raw responses. `world.openfoodfacts.org/
+    api/v2/*` returning HTML 503, `search.openfoodfacts.org/search`
+    returning proper hits, `brands: ["Subway"]` being an array not a
+    string — none of that was findable by reading my code. Run the
+    request before adding another commit.
+
+### Consistency traps
+
+41. **Response envelope shapes are inconsistent.** See #12. Most
+    routes: `{ data }`. Paginated lists: `{ data, pagination }`.
+    Measurements/photos range: `{ data, meta }`. Do not "unify"
+    without checking every consumer.
+
+42. **CSS is Tailwind 4 with `tailwind-merge` absent.** Conflicting
+    utility classes don't dedupe cleanly. If a width or padding
+    "isn't applying", check the compiled CSS order before assuming
+    your class is wrong.
+
+43. **`data-tutorial` attributes drive the tour.** Rename or remove
+    one and the tour silently stalls on that step. If you add a new
+    feature the tutorial should cover, add both a `data-tutorial=`
+    attribute and a step in `tutorial-steps.ts`.
+
+44. **The frequent-foods query uses meal type from client-side time
+    inference.** `getCurrentMealType()` returns BREAKFAST / LUNCH /
+    SNACK / DINNER by the hour. If you change those windows, the
+    dashboard quick-add and the AddToLogForm default meal type both
+    move — they use the same helper. Don't split into two copies.
+
+45. **`isAdmin` is on the JWT.** Any hook that gates on `!request.user.
+    isAdmin` is reading a 15-minute-stale value. Fine for now (one-user
+    deploy) but worth knowing.
+
+46. **Redis keys are versioned in-code** (`external:search:v5:…`,
+    `webauthn:auth:…`, `refresh:…`). If you change how a cached value
+    is shaped, bump the version segment, do not silently reuse. Stale
+    entries for 24h have burned this project more than once.
+
+47. **`@fastify/auth` and `@fastify/cookie` are registered but
+    effectively unused** — auth is pure bearer JWT and no cookie is
+    set. Vestigial.
+
+48. **The AI Ingest schema is permissive.** `ingestParseSchema` uses
+    a `z.discriminatedUnion` on `type`, but the `parsedFoodItemSchema`
+    on the import path only validates the item shape, not the values.
+    A garbage import ends up in the DB. Consider tighter validation if
+    non-admin users ever gain access.
+
+### iOS native app (Capacitor)
+
+49. **A plugin compiled into the App target is never auto-registered.**
+    Capacitor 8 only discovers plugins shipped as npm packages (that's why
+    the HealthKit plugin "just works" — it's a workspace package). The
+    scanner plugin lives in the App target, so it must be registered by
+    hand: `MainViewController.capacitorDidLoad()` calls
+    `bridge?.registerPluginInstance(...)`, and `Main.storyboard` must use
+    `MainViewController`. Without it, `isPluginAvailable()` is false and
+    `BarcodeScanner.tsx` **silently falls back to html5-qrcode**. Six commits
+    (`4cecaa4`→`989590b`) were spent "fixing" the native modal's z-order
+    when the native modal was never running. **Tell-tale: html5-qrcode's
+    reticle is white corner brackets; ours is an emerald rounded rect.**
+    If you add another app-target plugin, add it to `capacitorDidLoad`.
+
+50. **`packages/web/ios/` is not committed** — and not gitignored either,
+    so on the Mac it shows up as untracked; don't `git add -A` there. It's
+    generated on the Mac by `cap add ios` / `cap sync`. Any edit made directly in Xcode to a file
+    the script owns (SceneDelegate, the scanner plugin, Main.storyboard,
+    Info.plist keys, entitlements) is overwritten on the next sync. Change
+    `scripts/ios-configure.mjs` instead.
+
+51. **Adding a NEW Swift file needs a one-time drag into Xcode.** The
+    script writes the file but deliberately doesn't patch pbxproj
+    file references (fragile). It prints a warning if pbxproj doesn't
+    reference `MacroTrackerBarcodeScannerPlugin.swift`. Prefer appending new
+    native classes to that existing file over creating new files.
+
+52. **Windows can't run the native build.** Only `tsc`, `next build`, and
+    `node --check scripts/ios-configure.mjs` are verifiable here. The Swift
+    is only compiled on the Mac. Every native change is verified by the
+    author on a device; ask for the Xcode console output when something
+    fails — it showed the actual root cause twice this session.
+
+53. **The Mac must run `pnpm install` after a pull that adds a
+    dependency.** `@capacitor/keyboard` was added to package.json, the Mac
+    skipped `pnpm install`, `cap sync` listed 6 plugins instead of 7, and
+    the keyboard stopped appearing on the search input. Count the plugins
+    in the cap sync output.
+
+54. **Capacitor 8 uses the scene lifecycle.** Home-screen shortcuts arrive
+    at `SceneDelegate` — `windowScene(_:performActionFor:completionHandler:)`
+    on warm resume, `connectionOptions.shortcutItem` on cold launch.
+    `AppDelegate.application(_:performActionFor:)` is **never called**.
+
+55. **Never regex-patch Swift.** The old SceneDelegate patcher's
+    strip regex (`\}\s*\}\s*`) ate the rest of the class on a re-run and
+    left a truncated file. Native files are now emitted whole from
+    templates in the script — idempotent by construction.
+
+56. **`transform: translateZ(0)` on BottomNav creates a containing block.**
+    Any `position: fixed` descendant is positioned relative to the nav, not
+    the viewport. Full-screen overlays (QuickActionMenu, the web scanner
+    fallback) are **portaled to `document.body`** for this reason. The nav
+    still paints above body-level overlays on iOS, so BottomNav fades
+    itself out (`opacity: 0`) while the sheet is open, and
+    `body.scanner-active` hides it during a native scan (globals.css).
+
+57. **Long-press uses native touch listeners, not React handlers.** React's
+    synthetic pointer events were unreliable in WKWebView. `CenterButton`
+    attaches `touchstart` with `{ passive: false }` + `preventDefault`, and
+    `touch-action: none` / `-webkit-touch-callout: none` on the button.
+
+58. **The plain wide lens can't focus on a barcode.** Pro iPhones' main
+    camera has a ~20 cm minimum focus distance. Use the virtual
+    `.builtInTripleCamera` / `.builtInDualWideCamera` and set
+    `videoZoomFactor` to the first `virtualDeviceSwitchOverVideoZoomFactors`
+    value, so framing matches the Camera app and iOS switches to the
+    ultra-wide macro lens up close. **Fix shipped in `dbe3333`, not yet
+    confirmed on device.**
+
+59. **Tailwind classes in the portaled sheet rendered wrong on device.**
+    Tiles rendered white and the `bg-gradient-to-br` icon tiles were blank,
+    although the compiled CSS was verified correct (rules present, right
+    layer, dark rule after `bg-white`). Root cause never found; the sheet
+    now uses inline styles picked from `document.documentElement.classList
+    .contains('dark')`. If other portaled UI shows the same symptom, suspect
+    the same thing. Note: in dark mode the sheet uses iOS's elevated
+    `#1c1c1e` — `#0e0e10` (openNutrition's) vanishes against our `#030712`.
+
+60. **`@capacitor/preferences` key location (verified in source
+    2026-12-05).** Preferences stores keys in `UserDefaults.standard` as
+    `CapacitorStorage.<key>`.
+    Writing `_cap_<key>` or `UserDefaults(suiteName: "CapacitorStorage")`
+    from Swift reads back as `null` in JS — both confirmed by device logs.
+    The `CapacitorStorage.<key>` form is in `dbe3333`'s template but **not
+    verified**; if it's still null, read the plugin's `Preferences.swift`
+    in `node_modules/@capacitor/preferences/ios` rather than guessing again.
+
+61. **MLKit is gone, on purpose.** `@capacitor-mlkit/barcode-scanning`
+    failed on iOS 26 with `Fig err=-12710` (both `scan()` and `startScan()`).
+    `Fig err=-12710` also appears whenever WKWebView's getUserMedia opens the
+    camera. **Correction (2026-12-05):** it also appears with the native
+    AVFoundation scanner working correctly (seen right after
+    `NativeBarcodeScanner scan` in the Xcode log), so it is NOT proof you're
+    on the html5-qrcode path — check for `To Native -> NativeBarcodeScanner
+    scan` in the log instead (#49).
+
+62. **TestFlight: internal testing only, no Apple review.** Archive locally
+    (Product → Archive, destination **Any iOS Device (arm64)**), Distribute
+    App → **TestFlight Internal Only**. Bump the **Build** number every
+    upload. **Don't use Xcode Cloud** — it only sees committed files, and the
+    build depends on `cap:sync` output that isn't committed. Don't click "Add
+    for Review" on Distribution, and keep builds out of the "MacroTrackr
+    External" group (adding one triggers beta review; it would also need a
+    demo login for Apple's reviewer). Export compliance answer: "None of the
+    algorithms mentioned above" (only iOS-provided HTTPS/passkeys).
+
+
+63. **CI installs with `--frozen-lockfile`; the Mac doesn't.** The Mac's
+    plain `pnpm install` silently rewrites a stale `pnpm-lock.yaml`, so iOS
+    builds work while the Docker images would fail. `mobile` carried a stale
+    lock (still had MLKit, missing `@capacitor/keyboard`) until the merge
+    check. **After any `package.json` change, run `pnpm install` on Windows
+    and commit the lockfile.** Check: `pnpm install --frozen-lockfile
+    --lockfile-only`.
+
+64. **The web Dockerfile must copy every workspace package web imports.**
+    `@macrotracker/healthkit` is imported statically by `lib/healthkit.ts`
+    (a no-op on web), so `packages/web/Dockerfile` copies its package.json in
+    `deps` and builds it in `development`/`build`. A new workspace package
+    needs the same three lines, or `main`'s image build breaks.
+
+66. **`assets/icon-foreground.png` always shows modified on the Mac.**
+    `generate-brand-assets.mjs` regenerates it on every `cap:sync` and the
+    Mac's sharp/librsvg produces different bytes. Harmless — discard it
+    (`git checkout -- assets/icon-foreground.png`) if it blocks a pull.
+
+65. **Native-only UI must not branch during render.** The static export
+    prerenders the web branch; deciding on `Capacitor.isNativePlatform()`
+    during render is a hydration mismatch (React #418). Default to the web
+    output and flip in `useEffect` — see `BackgroundDecoration` and
+    `AppSplash` (splash is native-only; starts `'gone'`, set to `'intro'`
+    after mount while the native SplashScreen still covers the webview,
+    `SplashScreen.hide()` after two animation frames).
+---
+
+## Recent work log (this session)
+
+Batches in the order they shipped, newest sections at the end. Recorded
+because the *reasons* are not in the diffs — the what is in `git log`.
+
+### Session 1 — body composition + trends body tab
+
+- **`weightKg` on `BodyMeasurement`** (migration `20250413_…`) plus auto-sync
+  to `UserProfile.weightKg` so the latest weigh-in becomes the profile
+  weight. The weight input on the profile form became read-only — see
+  sharp edge #11 for the invariant.
+- **`GET /measurements/range`** — returns measurements between two dates
+  ordered ASC for charting.
+- **Trends page split into Nutrition / Body tabs** — nutrition tab
+  unchanged, Body tab shows weight/body fat/lean mass on top plus every
+  circumference that has data. LineChart uses catmull-rom smoothing with
+  visible data-point dots — earlier version was jagged straight lines and
+  distorted circles because `preserveAspectRatio="none"` stretched the SVG.
+- **Body-measurements form** got weight/body-fat/lean-mass inputs with
+  proper imperial↔metric conversion.
+
+### Session 2 — smart quick-add and dashboard polish
+
+- **`GET /food-log/frequent`** — new endpoint returning most-frequent foods
+  by meal type over the last N days. Frontend `getCurrentMealType()`
+  decides which meal window to fetch based on hour of day.
+- **Smart contextual greeting** on the dashboard — birthday, macro state,
+  streak milestones, time-of-day. All computed client-side.
+- **Macro pill badges everywhere** — food-log entries and meal headers
+  show P/C/F as colored pill badges with the calorie count on the left.
+  2x2 grid layout on the dashboard, inline on the log page.
+- **Login and register got password eye toggles**; register got a
+  confirm-password field with live mismatch feedback.
+
+### Session 3 — math input + input polish
+
+- **`MathInput` component** — accepts `+`, `-`, `*`, `/`, parens. Type
+  `150-32` and it evaluates to 118 on blur. Uses `new Function` on a
+  regex-allowlisted string. Applied to `AddToLogForm` and the log-page
+  edit form.
+- **Operator buttons on mobile** — small `+ − × ÷` chips appear above the
+  field on focus so users don't have to switch keyboards. Uses
+  `onPointerDown` with `preventDefault` to keep the number pad open.
+- **Number inputs auto-select on focus** — added to the shared `Input`
+  and to `MathInput`. See sharp edge #34.
+
+### Session 4 — admin AI Ingest
+
+- **`AI_INGEST` FoodSource enum value** (migration
+  `20250416_add_ai_ingest_source`).
+- **`aiPdfCompletion()` in the AI provider service** — Anthropic-only,
+  uses the native `document` content type. Throws `PDF_NOT_SUPPORTED` for
+  OpenAI/Gemini.
+- **`food-ingest.service.ts`** with `parsePdfIngest`, `parseImagesIngest`,
+  `parseCsvIngest`, `bulkImportFoods`. Case-insensitive `(name, brand)`
+  dedupe. Custom CSV parser with header aliases.
+- **`POST /admin/food-items/ingest/{parse,import}`** — parse returns
+  items without saving; import bulk-creates.
+- **Admin UI: collapsible AI Ingest card** at the top of the Food tab.
+  File picker accepts PDF, images (multiple), or CSV. Preview list has
+  checkboxes and inline-editable fields for every macro. Success toast
+  shows created/skipped counts.
+- **JSON repair for truncated AI responses** — Subway's PDF has 100+
+  items which was exceeding the 8000-token limit. Bumped to 32000 plus
+  `repairTruncatedArray()` closes the array at the last complete object
+  if the model still runs out. See sharp edge #25.
+
+### Session 5 — OpenFoodFacts search saga (three iterations)
+
+- **v1**: Merged USDA and OFF into one external search. Used OFF legacy
+  cgi and v2 brand_tags. Restaurant queries returned zero OFF results
+  because v2 was down and cgi returned only generic products lacking
+  calorie data (my filter excluded them).
+- **v2**: Added relevance filtering — required at least one significant
+  query word to appear in name/brand. Fixed "Subway Cold Cut returns
+  German cold cuts" but Subway items still weren't appearing because
+  brand_tag was `subway-italian-bmt`, not `subway`.
+- **v3**: `toBrandTag()` uses only the first word. Added
+  search-a-licious as a third source. Still zero Subway results —
+  turned out world.openfoodfacts.org was returning HTML 503 pages.
+- **v4** (`fcf7a4f` — final): Verified endpoints with `curl`. Switched
+  to running search-a-licious **twice in parallel** — once with just the
+  first word, once with the full query — merged with first-word results
+  winning priority. Detects HTML responses. Bumped cache key to v5. See
+  sharp edges #15–22.
+
+### Session 6 — PWA and iOS splash odyssey
+
+- Generated splash screens for every iPhone shipping through 2026
+  (iPhone 16 Pro/Pro Max/Plus, 17 series where dimensions overlap) plus
+  iPad Air 11" and iPad mini 6.
+- iOS refused to update the splash even after full Safari data clear,
+  device reboot, and reinstall. Fixed by **renaming files with `v2-`
+  prefix**, forcing a URL change (#40).
+- Added `apple-mobile-web-app-capable` meta tag by hand — Next.js only
+  emits the modern `mobile-web-app-capable` (#41).
+- Font mismatch on splash: `system-ui` fell back to monospace in
+  librsvg. Named real fonts (`Arial, Helvetica, sans-serif`) and used
+  two-tone styling to match the login page logo (#42).
+
+### Session 7 — passkey isolation
+
+- **rpID switched from eTLD+1 to full hostname** (commit `733cf3d`).
+  `getRegistrableDomain()` was deleted, replaced with a `getRpID()` that
+  returns `url.hostname` directly. Fixed cross-app leakage between
+  MacroTrackr and the sibling FitTrackr deploy on `fit.geehive.com`. All
+  existing passkeys are dead — users must delete and re-register.
+
+### Also this session
+
+- **README revamp** with badges, architecture diagram, and Portainer
+  stack deployment instructions.
+- **Tutorial rewritten** from 12 to 14 steps covering all new features
+  (smart quick-add, math expressions, macro pill badges, trends tabs,
+  body measurements, share button, weight auto-sync).
+- Weight measurement history displays now use bold `Wt:` label to
+  distinguish from other body-composition metrics.
+- Trends line chart redesigned — smooth catmull-rom curves, dots at
+  each data point, proper aspect ratio.
+
+### Session 8 — native iOS app (`mobile` branch, 2026-11-23 → 12-05)
+
+- **Capacitor static-export target** (`a727a43`), API origin + CORS via
+  `server.hostname` (`e8b5afe`), safe-area / white-strip / scroll-offset
+  fixes for WKWebView, tutorial auto-start skipped on native.
+- **Brand icon + animated launch splash** (`d3b3edf`…`2e4c7e1`), wordmark on
+  its own GPU layer to stop a jiggle — that `translateZ(0)` habit is what
+  later caused #56.
+- **HealthKit** Phase 1 (read burn, write nutrition) and Phase 2 (burn shown
+  as deficit). Several commits fighting plugin registration patterns before
+  settling on pure `CAPBridgedPlugin` in a workspace package.
+- **MLKit barcode scanning abandoned** (#61) → html5-qrcode → finally a
+  native AVFoundation plugin ported from openNutrition
+  (github.com/DuarteSantos8/openNutrition, `mobile/ios/App/App/OnScanPlugin.swift`).
+  The detour: the plugin was never registered (#49), so every fix to its
+  presentation (portal, top-VC, overlay UIWindow, CSS nav-hide) was aimed at
+  the web fallback. openNutrition's `MainViewController` revealed the
+  `registerPluginInstance` requirement.
+- **Long-press quick-action sheet**, redesigned to openNutrition's Sheet
+  values with swipe-to-dismiss; manual barcode entry removed from the Barcode
+  tab; `@capacitor/keyboard` added (search input wouldn't raise the keyboard
+  without it).
+- **Home-screen shortcut** — SceneDelegate wiring confirmed firing via
+  NSLog; JS still read null. User asked to drop it; a final key-format fix
+  shipped unverified (#60).
+- **TestFlight** — build 1.0 (1) uploaded 2026-12-04, internal group
+  "MacroTrackr Test", installed and working on the author's iPhone.
+
+---
+
+## Current state
+
+### iOS app (`mobile` branch, as of 2026-12-05)
+
+On TestFlight (internal). Build **1.0 (2)** (from 45197fc) carries the torch, #418 fix,
+shortcut fix and log cleanup; the native-only splash change landed after it
+and ships in the next build. **Merged into `main` 2026-12-05.**
+
+**Confirmed on device:** native fullscreen scanner (emerald frame, no nav
+showing), close-range autofocus via the virtual multi-lens camera (#58),
+quick-action sheet opens/closes/navigates with inline-style tile colours
+(#59), search keyboard, HealthKit read/write, launch splash, resume recovery.
+
+**Done 2026-12-05, not yet in a TestFlight build (ship as Build 2):**
+- Diagnostic `NSLog`s and `console.log`s removed.
+- `ITSAppUsesNonExemptEncryption = false` added to the Info.plist additions
+  (no more export-compliance question per upload).
+- **Torch toggle** in the native scanner (top-right, mirrors ✕, emerald when
+  on; hidden if the camera has no torch; switched off on dismiss).
+- **React #418 fixed** — `BackgroundDecoration` called
+  `Capacitor.isNativePlatform()` during render; the static export prerenders
+  the web branch (glow div present in `out/index.html`), native rendered
+  `null` → hydration mismatch on every launch. Check now runs in `useEffect`.
+  **Rule: never branch render output on `Capacitor.*` directly in a component
+  that is in the prerendered HTML** — read it in an effect.
+- Home-screen shortcut key verified against `@capacitor/preferences` 8.0.1
+  source: `UserDefaults.standard`, key `CapacitorStorage.<key>` (default
+  group; nothing in JS sets another). Should now work — test on Build 2.
+
+**Home-screen icon shortcut (#60):** key format verified against the plugin
+source, and confirmed on device: the shortcut now opens the app. It landed on
+the Search tab because it routed to bare `/scan`; now routes to
+`/scan?tab=barcode&go=<ts>`. `/scan` only reads `?tab=` into initial state, so
+it's keyed on the query string (`KeyedScanPage`) and callers (shortcut +
+quick-action sheet) add a `go=` nonce to force a remount when `/scan` is
+already the current page. **Confirmed on device 2026-12-05** — cold launch,
+warm resume from another page, already on /scan, and the sheet from /scan
+all open the camera.
+
+**Leftovers to clean up:**
+- `IOS_MIN = '17.0'` in ios-configure.mjs only existed for MLKit. Kept
+  deliberately (it's what shipped; nothing needs older devices).
+- Stray untracked files in the repo root: `NUL` (Windows redirect
+  artifact, git can't even add it), `PLAN.md` (old tutorial plan),
+  `packages/web/next-env.d.ts`. `handoff.md` itself is untracked.
+
+### Web / PWA (`main`)
+
+Deployed and in daily use by the author. The Docker Hub images track `main`
+automatically; the Portainer stack is updated by hand with "Pull and
+redeploy" (with the re-pull toggle ON).
+
+Live host: `macros.geehive.com`, API on `macros-api.geehive.com`. Reverse
+proxy timeout has been raised to accommodate AI requests.
+
+**All migrations are applied.** No pending schema work.
+
+**Confirmed working against real data**: the smart quick-add (frequent
+foods rotate by meal time), dashboard contextual greeting, math input on
+serving sizes, macro pill badges, trends nutrition tab, trends body tab
+(weight + measurements with smooth line charts), profile weight
+auto-syncing from measurements, admin AI Ingest of the Subway PDF
+(created many entries), OFF + USDA merged search including brand hits.
+
+**Built, green in typecheck, but NOT yet seen in the app**:
+- Passkey scoping change (`733cf3d`) — user needs to redeploy, delete
+  existing passkey, and re-register.
+
+Known outstanding user-facing items:
+
+- **Any passkey registered before commit `733cf3d` is dead** (old
+  eTLD+1 rpID) and must be deleted and re-registered.
+- **Splash screens will show the old design until the PWA is
+  reinstalled** (#28). The server serves the new files; iOS caches the
+  old ones against the installed icon.
+- **OpenFoodFacts search coverage for restaurant chains is poor** — this
+  is a data limitation, not a bug. The AI Ingest feature exists exactly
+  for this case: upload the restaurant's PDF once and every user gets
+  local search results.
+- **Nothing in this codebase has ever been driven in a browser from the
+  development machine.** There is no local Postgres or Redis here, so
+  every frontend change is verified by `tsc` and `next build` — then by
+  the author using the deployed app.
+
+---
+
+## Next steps (not built, roughly by value)
+
+### iOS app
+
+M1. ~~Confirm `dbe3333` on device~~ — done 2026-12-05.
+M2. ~~Merge `mobile` into `main`~~ — merged 2026-12-05. Checks: both Docker
+    images build as CI builds them (after #63/#64 fixes), the web image
+    serves `/`, `/login`, `/scan`, `/sw.js`, `/manifest.json`; `/api/config`
+    is gone (404) and nothing referenced it. Web regressions fixed before
+    merge: launch splash now native-only (author's call), and dashboard top
+    padding is `pt-safe-min` = max(inset, 1.5rem) so desktop keeps its gap
+    while iOS keeps e95504b's tighter top. `main`'s only extra commit is a
+    README edit — merges clean. SW registration could not be tested in the
+    in-app browser pane (fails identically on `main`'s image).
+M3. ~~Remove the diagnostic logs, add `ITSAppUsesNonExemptEncryption`~~ —
+    done 2026-12-05; ship it in Build 2.
+M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
+    gone from the Xcode console.
+M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
+M6. ~~Torch button~~ — confirmed on device 2026-12-05.
+M7. Remaining TestFlight builds: bump the Build number each time.
+
+### Web / backend
+
+0. **Redeploy and confirm the passkey scoping change** with the author's
+   own account. Old passkey deletion + new passkey registration is the
+   verification.
+
+1. **A frontend test runner.** Same gap as FitTrackr. `MathInput` eval
+   logic, `getSmartGreeting`, the OFF search merge logic, and the
+   api-client refresh path are all worth pinning. No test exists today
+   in either package.
+
+2. **Make `docker-entrypoint.sh` fail hard** instead of falling through
+   to `db push` and then starting anyway (#1). Highest damage-per-effort
+   backend item.
+
+3. **Add an rpID allowlist** (#5) — a comma-separated env var of
+   allowed hostnames, refuse anything else. The current design derives
+   rpID from client-controlled headers with no bounds.
+
+4. **Re-check admin from the DB in the admin hook** (#6) rather than
+   trusting the 15-minute stale token claim.
+
+5. **Bulk food-log endpoint.** Logging a meal with 5 items is 5 POSTs,
+   any of which can fail mid-sequence. A `POST /food-log/bulk` would
+   make it transactional.
+
+6. **Optimistic updates.** No mutation in the app currently uses
+   `onMutate`. Every log/edit/delete round-trips before the UI moves.
+   On phone wifi this is the single biggest UX complaint.
+
+7. **Nutritionix or Edamam integration** for better restaurant coverage
+   (#15). Both have paid tiers with hundreds of thousands of restaurant
+   items. Would slot into the existing `searchExternalFoods` merge
+   pattern next to USDA and OFF.
+
+8. **Progress-photo file GC on user deletion** (#10). Currently
+   orphans files in `DATA_DIR/progress-photos/<userId>/`.
+
+9. **Weight measurement chart auto-includes goal line** — user's target
+   weight from the macro plan, if any. Would help visualize progress
+   toward goals.
+
+10. **Meal timing intelligence beyond "current meal type".** The
+    quick-add strip could also learn "what day of the week" patterns
+    (Sunday brunch, Wednesday post-workout, etc.) if the frequency
+    query grew a day-of-week filter.
+
+11. **Redis-backed rate limiting** (#8) — only matters if a second
+    replica ever exists.
+
+12. **Notification for daily logging reminder** — the app is a PWA,
+    push notifications on iOS 16.4+ are technically supported. Would
+    help retention. Requires `Notification.requestPermission()` at the
+    right moment, service worker push handler, and a server-side
+    scheduler.
+
+13. **A separate `admin` API key concept** for AI Ingest — currently
+    ingest uses the admin user's personal AI key. If ingest is a shared
+    operation (multiple admins), a dedicated AppConfig-stored key would
+    centralize the cost.
+
+14. **Split `profile/page.tsx`.** Growing large — several tabs, sub-tabs,
+    a bunch of components. Following FitTrackr's pattern of pulling
+    individual tabs into their own files would help.
+
+15. **CSV import for the personal food log** (not just admin ingest) —
+    "here is my food log from another app, import it". The AI Ingest
+    infrastructure is 90% of what would be needed; the piece missing is
+    a `FoodLog` bulk-create with fuzzy food matching.
+
+16. **Retire `USDA_FDC_API_KEY` and `AppConfig` duplication.** The
+    admin panel can set the USDA key; the env var is a fallback.
+    Consolidate to one source of truth (probably AppConfig, since it is
+    changeable without redeploy).
+
+17. **Two-way OFF product submission.** When AI Ingest creates a
+    FoodItem, we could offer to contribute it back to OpenFoodFacts.
+    Would improve the ecosystem the app depends on.
+
+18. **Cache the barcode → food lookups in Redis** with proper eviction.
+    Currently cached but no explicit LRU or size cap.
+
+---
+
+## Testing pattern used throughout
+
+There is **no test framework and no working linter**. No tests exist in
+either package.
+
+For anything worth pinning, follow the pattern from the FitTrackr sibling
+project: pure-logic modules in files without side-effect imports (so tests
+can import them without `logger` → `config/env` → `process.exit(1)` on
+missing env), plain node `.mjs` scripts with exit codes.
+
+**Frontend logic is verified with throwaway harnesses** — copy the pure
+part of the logic into a scratchpad `.mjs`, model the thing it talks to,
+and assert against the reported failure *plus* the cases that must still
+work.
+
+**For third-party integrations, hit the endpoint with `curl` before
+theorizing.** The OFF saga (session 5 above) burned three commits diagnosing
+a fixed problem in the wrong place — the real answer was one 503 response
+away and I didn't look for a full round trip of iteration. Do this first
+next time.
+
+**For anything DRAWN (icons, splash), rasterize it and look at it.** SVG
+path data cannot be reviewed by reading it. The splash font issue was
+invisible in the source and obvious in the output PNG.
+
+Practical consequences worth internalizing:
+
+- **The API build is the only real gate.** TS strict mode is the safety
+  net; do not `any`-cast past it.
+- **Schema changes touch three packages**: `prisma/schema.prisma`
+  (+ a migration), `packages/shared/src/types/*` and `validation/*.
+  schema.ts`, and then the service's create/update payloads. Missing
+  the shared package causes silent runtime shape drift.
+- **Test against the real deployment for anything mobile-shaped.** The
+  dev server on desktop will not surface iOS splash, PWA install,
+  standalone mode, or safe-area problems.
+- **The service worker is disabled in development**, so anything
+  PWA-shaped can only be tested against a built or deployed instance.
+- **When a fix "doesn't work", check what is actually deployed before
+  changing more code.** Two long detours this project came from not
+  doing that: OFF cache serving stale results (bumping the cache key
+  is now standard for any search-behavior change) and iOS splash cache
+  serving old files even after redeploy (rename the file with a version
+  prefix).
+- **`curl` the asset**, compare byte counts to the committed file, and
+  check `gh run list -R stevegee006/MacroTrackr` for the build before
+  concluding a fix is broken.

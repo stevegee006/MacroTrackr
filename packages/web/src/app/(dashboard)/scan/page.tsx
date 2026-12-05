@@ -1,12 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { BarcodeScanner } from '@/components/scanner/BarcodeScanner';
 import { LabelScanner } from '@/components/scanner/LabelScanner';
-import { ManualBarcodeEntry } from '@/components/scanner/ManualBarcodeEntry';
 import { ManualFoodForm } from '@/components/food/ManualFoodForm';
 import { AIFoodEstimateForm } from '@/components/food/AIFoodEstimateForm';
 import { FoodSearchForm } from '@/components/food/FoodSearchForm';
@@ -29,11 +28,44 @@ const TABS: { key: InputMethod; label: string }[] = [
 ];
 
 export default function ScanPage() {
+  // useSearchParams requires a Suspense boundary for static export (NEXT_MOBILE=1)
+  return (
+    <Suspense fallback={<div className="flex justify-center py-12"><Spinner /></div>}>
+      <KeyedScanPage />
+    </Suspense>
+  );
+}
+
+// ScanPageInner reads ?tab= only into initial state. When something routes
+// here while /scan is already mounted (home-screen shortcut on resume, the
+// quick-action sheet opened from this page), Next keeps the component and
+// the new tab would be ignored. Keying on the query string remounts it.
+// Callers add a `go=<timestamp>` nonce so a repeat of the same URL also
+// remounts and re-opens the camera.
+function KeyedScanPage() {
+  const searchParams = useSearchParams();
+  return <ScanPageInner key={searchParams.toString()} />;
+}
+
+function ScanPageInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const dateParam = searchParams.get('date') ?? undefined;
   const foodIdParam = searchParams.get('foodId');
-  const [method, setMethod] = useState<InputMethod>('search');
+  // Tab defaults from ?tab= so the quick-action sheet and home-screen
+  // shortcut can land the user directly on Barcode or Label. Only accept
+  // values we know so a stray query param can't break the UI.
+  const tabParam = searchParams.get('tab');
+  const initialMethod: InputMethod =
+    tabParam === 'barcode' || tabParam === 'label' || tabParam === 'manual' || tabParam === 'estimate'
+      ? tabParam
+      : 'search';
+  const [method, setMethod] = useState<InputMethod>(initialMethod);
+  // The initial landing method — if the user was routed here with
+  // ?tab=barcode they expect the camera to pop open immediately. We only
+  // auto-start on the first mount: switching tabs via the row shouldn't
+  // auto-start the camera again.
+  const [autoStartCamera] = useState(initialMethod === 'barcode');
   const [scannedFood, setScannedFood] = useState<FoodItem | null>(null);
   const [added, setAdded] = useState(false);
 
@@ -102,17 +134,7 @@ export default function ScanPage() {
       )}
 
       {method === 'barcode' && !scannedFood && (
-        <div className="space-y-4">
-          <BarcodeScanner onScan={handleScan} />
-
-          <div className="relative flex items-center gap-4">
-            <div className="h-px flex-1 bg-gray-200 dark:bg-gray-700" />
-            <span className="text-xs text-gray-400 dark:text-gray-500">or enter manually</span>
-            <div className="h-px flex-1 bg-gray-200 dark:bg-gray-700" />
-          </div>
-
-          <ManualBarcodeEntry onSubmit={handleScan} />
-        </div>
+        <BarcodeScanner onScan={handleScan} autoStart={autoStartCamera} />
       )}
 
       {method === 'label' && !scannedFood && (

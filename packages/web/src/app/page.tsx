@@ -14,9 +14,10 @@ export default function Home() {
     }
   }, [user, isLoading, router]);
 
-  return (
-    <div className="flex min-h-screen items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-4 border-emerald-500 border-t-transparent" />
-    </div>
-  );
+  // This page is a redirect-only shell. On the web it transitions in a
+  // split-second; on native iOS the Capacitor splash screen covers the
+  // launch, so a loading spinner here would just end up pinned behind every
+  // subsequent page under the static export (which keeps this component
+  // mounted after router.replace). Render nothing — ever.
+  return null;
 }

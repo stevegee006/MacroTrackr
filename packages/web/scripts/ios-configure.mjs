@@ -238,16 +238,23 @@ if (existsSync(iosDir)) {
 // Patch is marked with a sentinel comment so re-runs don't duplicate it.
 const QUICK_ACTION_MARKER = '// MacroTrackrQuickActions';
 const QUICK_ACTION_SHORTCUT_TYPE = 'com.geehive.macrotrackr.scan';
+// @capacitor/preferences prepends `_cap_` to every key it stores. Writing
+// to `pendingQuickAction` in Swift means Preferences.get({key:
+// 'pendingQuickAction'}) in JS looks for `_cap_pendingQuickAction` and
+// finds nothing. Writing the same value to BOTH keys is defensive — works
+// regardless of whether the plugin's config overrides the prefix.
+const QUICK_ACTION_PREF_KEY = 'pendingQuickAction';
 const QUICK_ACTION_HANDLER = `
     ${QUICK_ACTION_MARKER}
     // Warm resume: iOS was keeping the app in memory and the user picked
-    // our shortcut. Stash the request and let JS pick it up when App
-    // fires its 'appStateChange' active event.
+    // our shortcut. Stash the request in UserDefaults for the JS layer
+    // to consume via @capacitor/preferences on next appStateChange.
     func application(_ application: UIApplication,
                      performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
         if shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
-            UserDefaults.standard.set("scan", forKey: "pendingQuickAction")
+            UserDefaults.standard.set("scan", forKey: "_cap_${QUICK_ACTION_PREF_KEY}")
+            UserDefaults.standard.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
         }
         completionHandler(true)
     }
@@ -255,30 +262,45 @@ const QUICK_ACTION_HANDLER = `
 
 if (existsSync(appDelegate)) {
   let swift = readFileSync(appDelegate, 'utf8');
-  if (!swift.includes(QUICK_ACTION_MARKER)) {
-    // Inject the performActionFor method before the LAST closing brace in
-    // the file — that's the one closing the AppDelegate class.
-    const lastBrace = swift.lastIndexOf('}');
-    if (lastBrace !== -1) {
-      swift = swift.slice(0, lastBrace) + QUICK_ACTION_HANDLER + swift.slice(lastBrace);
-    }
+  const before = swift;
 
-    // Also handle COLD launch via shortcut. The shortcut comes in via
-    // launchOptions[.shortcutItem] when the app wasn't already running.
-    // We patch didFinishLaunchingWithOptions by injecting a check at the
-    // top of its body, idempotently (the marker guards this).
-    swift = swift.replace(
-      /(func application\(_ application: UIApplication,\s*didFinishLaunchingWithOptions launchOptions: \[UIApplication\.LaunchOptionsKey: Any\]\?\)\s*->\s*Bool\s*\{)/,
-      `$1
+  // Self-healing: always strip any existing MacroTrackrQuickActions patch
+  // before re-inserting. Previously this used a simple idempotency check,
+  // but that trapped us when an older patch wrote to the wrong UserDefaults
+  // key — the check happily skipped and the broken patch stayed. Stripping
+  // first means every cap:sync re-applies the current correct version.
+  swift = swift.replace(
+    /\n\s*\/\/ MacroTrackrQuickActions(?! cold-launch)[\s\S]*?completionHandler\(true\)\s*\}\s*/,
+    '\n',
+  );
+  swift = swift.replace(
+    /\n\s*\/\/ MacroTrackrQuickActions cold-launch branch[\s\S]*?\}\s*/,
+    '\n',
+  );
+
+  // Inject performActionFor before the LAST closing brace (the one that
+  // closes the AppDelegate class).
+  const lastBrace = swift.lastIndexOf('}');
+  if (lastBrace !== -1) {
+    swift = swift.slice(0, lastBrace) + QUICK_ACTION_HANDLER + swift.slice(lastBrace);
+  }
+
+  // Cold launch: the shortcut arrives via launchOptions[.shortcutItem] on
+  // first app start. Inject into didFinishLaunchingWithOptions body top.
+  swift = swift.replace(
+    /(func application\(_ application: UIApplication,\s*didFinishLaunchingWithOptions launchOptions: \[UIApplication\.LaunchOptionsKey: Any\]\?\)\s*->\s*Bool\s*\{)/,
+    `$1
         // ${QUICK_ACTION_MARKER} cold-launch branch
         if let shortcutItem = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem,
            shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
-            UserDefaults.standard.set("scan", forKey: "pendingQuickAction")
+            UserDefaults.standard.set("scan", forKey: "_cap_${QUICK_ACTION_PREF_KEY}")
+            UserDefaults.standard.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
         }`,
-    );
+  );
 
+  if (swift !== before) {
     writeFileSync(appDelegate, swift);
-    console.log(`  AppDelegate.swift: quick-action handlers added`);
+    console.log(`  AppDelegate.swift: quick-action handlers refreshed`);
     changed = true;
   }
 }

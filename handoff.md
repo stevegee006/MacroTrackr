@@ -447,6 +447,42 @@ are not built yet.
 - Removed: `components/log/MacroRings.tsx` (the 4-across rings), the Log
   page UI, the Dashboard's "Full log" link.
 
+**UX redesign Phase 3: data consistency (2026-12-05).**
+- **Duplicate foods (Admin > Food):** `DuplicateFoodsCard`.
+  `GET /admin/food-items/duplicates` is a dry run;
+  `POST /admin/food-items/duplicates/merge { groups: [{ keepId, removeIds }] }`
+  moves log entries and favorites to the kept food and deletes the copies,
+  all groups in one transaction. Rules live in `@macrotracker/shared`
+  (`constants/food-dedupe.ts`, tested): exact = same name and brand (case
+  and spacing ignored), serving size and unit, and every per-100g nutrient
+  (missing only matches missing); two different barcodes never merge; a
+  copy without a barcode merges into the one with it. Keeper: barcode, then
+  most logs, then oldest. Near duplicates (same name/serving, different
+  nutrients) are listed for review and merged one group at a time. Logged
+  totals never change. Manual, Label and AI food creation reuse an exact
+  match (`createUnlessExact` in `food.service.ts`).
+- **Trends:** 7D / 30D / 90D (30D and 90D are weekly averages over logged
+  days). `CalorieChart` (fixed y-axis = 120% of target or the top value,
+  dashed labelled target line, adherence colours with values, today / this
+  week muted "in progress"), `MacroGrid` (P/C/F/fiber, check when within
+  10%, arrows for under/over), tiles show % of target in words. Logic in
+  `lib/trends.ts` (tested). Uses each day's stored target.
+- **Body:** was empty because Profile weight was never a measurement.
+  Migration `20261207_seed_weight_measurements` seeds one weight record from
+  the profile for users with none; saving weight on Profile now records
+  today's measurement; the profile weight follows the latest weigh-in (a
+  back-dated entry no longer overwrites it). Body follows the range picker;
+  "Current weight" is the latest record of all time.
+- **Apple Health body data (needs Build 8):** native
+  `getBodyMeasurements({ days })` reads weight, body fat % and lean mass,
+  one record per day (the day's latest reading); the permission request now
+  includes those types (iOS asks once more). `useHealthBodySync` imports on
+  app open at most every 6 h (90 days the first time, then 14) and from
+  "Sync from Apple Health" on Body. `POST /measurements/import` only fills
+  empty fields, so values entered in the app win.
+- Known, pre-existing: any signed-in user can `PATCH /food/:id` on the
+  shared food table.
+
 | URL | Purpose |
 |---|---|
 | `/` | Client redirect gate → `/dashboard` or `/login` |

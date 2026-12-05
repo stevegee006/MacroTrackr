@@ -123,6 +123,58 @@ export async function getActiveEnergyForDayKcal(date: string): Promise<number | 
   }
 }
 
+export interface HealthBodyRecord {
+  date: string;
+  weightKg?: number;
+  bodyFatPct?: number;
+  leanMassKg?: number;
+}
+
+const BODY_SYNC_KEY = 'healthkit.bodySyncedAt';
+
+/** When body data was last imported from Health (epoch ms), or null. */
+export async function getBodySyncedAt(): Promise<number | null> {
+  try {
+    const { value } = await Preferences.get({ key: BODY_SYNC_KEY });
+    return value ? Number(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setBodySyncedAt(ms: number): Promise<void> {
+  try {
+    await Preferences.set({ key: BODY_SYNC_KEY, value: String(ms) });
+  } catch {
+    // Non-fatal: the next sync just reads more days.
+  }
+}
+
+/**
+ * Weight, body fat and lean mass per day from Health for the last `days`
+ * days, or null when HealthKit is unavailable or off. Asks for permission
+ * first: iOS only shows a prompt for types not asked about before (the
+ * body types were added after activity), otherwise this returns at once.
+ */
+export async function readHealthBody(days: number): Promise<HealthBodyRecord[] | null> {
+  if (!isHealthKitAvailable()) return null;
+  if (!(await getHealthKitEnabled())) return null;
+  try {
+    await HealthKit.requestPermissions();
+    const { records } = await HealthKit.getBodyMeasurements({ days });
+    const round = (v: number | undefined, dp: number) =>
+      v == null || !Number.isFinite(v) ? undefined : Math.round(v * 10 ** dp) / 10 ** dp;
+    return records.map((r) => ({
+      date: r.date,
+      weightKg: round(r.weightKg, 2),
+      bodyFatPct: round(r.bodyFatPct, 1),
+      leanMassKg: round(r.leanMassKg, 2),
+    }));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Fire-and-forget write of a single eating event. Callers should not await
  * this inside a critical path — HealthKit writes can take a few hundred ms

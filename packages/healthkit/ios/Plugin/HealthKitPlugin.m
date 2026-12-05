@@ -11,5 +11,6 @@ CAP_PLUGIN(HealthKitPlugin, "HealthKit",
     CAP_PLUGIN_METHOD(requestPermissions, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(getActiveEnergyToday, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(getActiveEnergyForDay, CAPPluginReturnPromise);
+    CAP_PLUGIN_METHOD(getBodyMeasurements, CAPPluginReturnPromise);
     CAP_PLUGIN_METHOD(writeNutrition, CAPPluginReturnPromise);
 )

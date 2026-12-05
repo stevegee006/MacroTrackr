@@ -9,6 +9,7 @@ import { TutorialOverlay } from '@/components/tutorial/TutorialOverlay';
 import { useTutorial } from '@/hooks/useTutorial';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { TrackProvider } from '@/components/track/TrackProvider';
+import { useHealthBodySync } from '@/hooks/useHealthKit';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
@@ -63,6 +64,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <ToastProvider>
     <TrackProvider>
+    <HealthBodyAutoSync />
     <div className="min-h-screen">
       <div>
         {/*
@@ -81,4 +83,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     </TrackProvider>
     </ToastProvider>
   );
+}
+
+/** Imports body data from Apple Health on app open (iOS, at most every 6 h). */
+function HealthBodyAutoSync() {
+  useHealthBodySync({ auto: true });
+  return null;
 }

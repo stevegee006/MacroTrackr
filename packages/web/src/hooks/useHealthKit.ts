@@ -1,7 +1,9 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { todayString } from '@/lib/utils';
+import { apiFetch } from '@/lib/api-client';
 import {
   isHealthKitAvailable,
   getHealthKitEnabled,
@@ -9,6 +11,9 @@ import {
   disconnectHealthKit,
   getTodayActiveEnergyKcal,
   getActiveEnergyForDayKcal,
+  readHealthBody,
+  getBodySyncedAt,
+  setBodySyncedAt,
   getAddBurnToBudget,
   setAddBurnToBudget,
 } from '@/lib/healthkit';
@@ -121,4 +126,70 @@ export function useActiveEnergyForDay(date: string) {
     staleTime: isToday ? 30_000 : 10 * 60_000,
   });
   return query.data ?? null;
+}
+
+const BODY_SYNC_EVERY_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Imports weight, body fat and lean mass from Apple Health into Body
+ * measurements (the API only fills empty fields, so entries made in the
+ * app win). Runs on mount at most every 6 hours when `auto` is set, and on
+ * demand via sync(). The first import reads 90 days, later ones 14.
+ */
+export function useHealthBodySync({ auto = false }: { auto?: boolean } = {}) {
+  const queryClient = useQueryClient();
+  const available = isHealthKitAvailable();
+  const enabledQuery = useQuery({
+    queryKey: ENABLED_QUERY_KEY,
+    queryFn: getHealthKitEnabled,
+    enabled: available,
+    staleTime: Infinity,
+  });
+  const enabled = available && enabledQuery.data === true;
+  const [syncing, setSyncing] = useState(false);
+  const [result, setResult] = useState<{ created: number; updated: number; read: number } | null>(null);
+  const running = useRef(false);
+
+  const sync = useCallback(
+    async (force = true) => {
+      if (!enabled || running.current) return null;
+      const last = await getBodySyncedAt();
+      if (!force && last && Date.now() - last < BODY_SYNC_EVERY_MS) return null;
+      running.current = true;
+      setSyncing(true);
+      try {
+        const records = await readHealthBody(last ? 14 : 90);
+        if (records === null) return null;
+        let res = { created: 0, updated: 0 };
+        if (records.length > 0) {
+          const out = await apiFetch<{ data: { created: number; updated: number } }>('/measurements/import', {
+            method: 'POST',
+            body: JSON.stringify({ records }),
+          });
+          res = out.data;
+          if (res.created || res.updated) {
+            queryClient.invalidateQueries({ queryKey: ['measurements-range'] });
+            queryClient.invalidateQueries({ queryKey: ['measurements'] });
+            queryClient.invalidateQueries({ queryKey: ['profile'] });
+          }
+        }
+        await setBodySyncedAt(Date.now());
+        const summary = { ...res, read: records.length };
+        setResult(summary);
+        return summary;
+      } catch {
+        return null;
+      } finally {
+        running.current = false;
+        setSyncing(false);
+      }
+    },
+    [enabled, queryClient],
+  );
+
+  useEffect(() => {
+    if (auto && enabled) void sync(false);
+  }, [auto, enabled, sync]);
+
+  return { available: enabled, syncing, result, sync };
 }

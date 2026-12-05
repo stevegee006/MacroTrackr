@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Spinner';
+import { DuplicateFoodsCard } from '@/components/admin/DuplicateFoodsCard';
 import { Trash2, Loader2, Users, UtensilsCrossed, BarChart3, Brain, ChevronLeft, ChevronRight, Shield, Pencil, Plus, X, KeyRound, Copy, Check, Settings, UserPlus, Upload, ChevronDown } from 'lucide-react';
 import type { ParsedFoodItem } from '@macrotracker/shared';
 
@@ -756,6 +757,7 @@ function FoodItemsTab() {
   return (
     <div className="space-y-3">
       <AiIngestCard />
+      <DuplicateFoodsCard />
 
       <Input
         placeholder="Search food items..."

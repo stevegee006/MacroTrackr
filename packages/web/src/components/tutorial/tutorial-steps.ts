@@ -68,7 +68,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'trends',
     title: 'Track Your Trends',
-    body: 'The Nutrition tab shows 7-day bar charts for all your macros. Switch to the Body tab to see weight, body fat, and measurement trends over 30 days.',
+    body: 'Nutrition shows your calories against target and which macros you hit, over 7, 30 or 90 days. Body charts your weight, body fat and measurements, including readings from Apple Health on iPhone.',
     targetKey: 'trends-tabs',
     placement: 'bottom',
     route: '/trends',

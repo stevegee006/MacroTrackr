@@ -10,10 +10,11 @@ import HealthKit
 // init assignments — tripped "overriding declaration" errors on this
 // Capacitor-8 pod version, so the Swift side owns no registration surface.
 //
-// Exposes four methods to JS:
+// Exposes five methods to JS:
 //   - requestPermissions()      → prompts for the exact types we use
 //   - getActiveEnergyToday()    → cumulative ActiveEnergyBurned, local-day
 //   - getActiveEnergyForDay()   → the same for any local day (YYYY-MM-DD)
+//   - getBodyMeasurements()     → weight, body fat %, lean mass per local day
 //   - writeNutrition(...)       → up to 4 dietary HKQuantitySamples
 //
 // All callbacks hop to .main before touching call.resolve/reject so the
@@ -47,8 +48,15 @@ public class HealthKitPlugin: CAPPlugin {
         }
 
         var readTypes = Set<HKObjectType>()
-        if let t = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) {
-            readTypes.insert(t)
+        for id in [
+            HKQuantityTypeIdentifier.activeEnergyBurned,
+            .bodyMass,
+            .bodyFatPercentage,
+            .leanBodyMass,
+        ] {
+            if let t = HKObjectType.quantityType(forIdentifier: id) {
+                readTypes.insert(t)
+            }
         }
 
         var writeTypes = Set<HKSampleType>()
@@ -121,6 +129,69 @@ public class HealthKitPlugin: CAPPlugin {
             }
         }
         healthStore.execute(query)
+    }
+
+    // Weight (kg), body fat (%) and lean body mass (kg) for the last `days`
+    // days (default 90), one record per local day holding that day's latest
+    // reading of each. Days with no readings are left out. Resolves
+    // { records: [{ date: "YYYY-MM-DD", weightKg?, bodyFatPct?, leanMassKg? }] }.
+    @objc func getBodyMeasurements(_ call: CAPPluginCall) {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            call.resolve(["records": []])
+            return
+        }
+        let days = max(1, min(call.getInt("days") ?? 90, 365))
+        let calendar = Calendar.current
+        let start = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: Date())) ?? Date()
+
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        // (JS key, type, unit, scale): HealthKit's percent unit is 0...1.
+        let specs: [(String, HKQuantityTypeIdentifier, HKUnit, Double)] = [
+            ("weightKg", .bodyMass, HKUnit.gramUnit(with: .kilo), 1),
+            ("bodyFatPct", .bodyFatPercentage, HKUnit.percent(), 100),
+            ("leanMassKg", .leanBodyMass, HKUnit.gramUnit(with: .kilo), 1),
+        ]
+
+        var byDay: [String: [String: Double]] = [:]
+        let lock = NSLock()
+        let group = DispatchGroup()
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: [])
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: true)
+
+        for (key, id, unit, scale) in specs {
+            guard let type = HKQuantityType.quantityType(forIdentifier: id) else { continue }
+            group.enter()
+            let query = HKSampleQuery(
+                sampleType: type,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: [sort]
+            ) { _, samples, _ in
+                // Oldest first, so the day's latest reading is written last.
+                lock.lock()
+                for sample in (samples as? [HKQuantitySample]) ?? [] {
+                    let day = formatter.string(from: sample.endDate)
+                    byDay[day, default: [:]][key] = sample.quantity.doubleValue(for: unit) * scale
+                }
+                lock.unlock()
+                group.leave()
+            }
+            healthStore.execute(query)
+        }
+
+        group.notify(queue: .main) {
+            let records: [[String: Any]] = byDay.keys.sorted().map { day in
+                var record: [String: Any] = ["date": day]
+                for (k, v) in byDay[day] ?? [:] { record[k] = v }
+                return record
+            }
+            call.resolve(["records": records])
+        }
     }
 
     @objc func writeNutrition(_ call: CAPPluginCall) {

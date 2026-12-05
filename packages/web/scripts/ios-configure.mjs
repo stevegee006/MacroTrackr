@@ -26,7 +26,7 @@ const scannerPlugin = resolve(iosDir, 'App', 'MacroTrackerBarcodeScannerPlugin.s
 
 const CAMERA_USAGE = 'MacroTrackr uses the camera to scan food barcodes.';
 const HEALTH_SHARE_USAGE =
-  'MacroTrackr reads workout calories to show your daily activity next to your macros.';
+  'MacroTrackr reads workout calories to show your daily activity next to your macros, and your weight, body fat and lean mass to chart your progress.';
 const HEALTH_UPDATE_USAGE =
   'MacroTrackr writes your logged meals to Apple Health so your nutrition shows up alongside your other health data.';
 // Originally 17.0 because MLKit's pods required it. MLKit is gone, so this
@@ -141,6 +141,16 @@ const plistRemovals = ['UIUserInterfaceStyle'];
 if (existsSync(infoPlist)) {
   let plist = readFileSync(infoPlist, 'utf8');
   for (const { key, value } of plistAdditions) {
+    // A key that exists with an older string value (e.g. reworded
+    // permission text) is updated in place.
+    const existing = new RegExp(`(<key>${key}</key>\\s*)<string>[^<]*</string>`);
+    const match = plist.match(existing);
+    if (match && value.startsWith('<string>') && !match[0].endsWith(value)) {
+      plist = plist.replace(existing, `$1${value}`);
+      console.log(`  Info.plist: ${key} updated`);
+      changed = true;
+      continue;
+    }
     if (!plist.includes(`<key>${key}</key>`)) {
       plist = plist.replace(
         /<\/dict>\s*<\/plist>\s*$/,

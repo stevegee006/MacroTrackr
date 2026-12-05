@@ -6,7 +6,8 @@
 
 export interface HealthKitPlugin {
   /**
-   * Prompt iOS for read access to ActiveEnergyBurned and write access to
+   * Prompt iOS for read access to ActiveEnergyBurned, body mass, body fat
+   * percentage and lean body mass, and write access to
    * the four dietary sample types (energy, protein, carbs, fat). Returns
    * { granted: true } once the system dialog has been dismissed, whether
    * the user allowed anything or not — HealthKit cannot tell apps which
@@ -28,6 +29,16 @@ export interface HealthKitPlugin {
    * as getActiveEnergyToday.
    */
   getActiveEnergyForDay(options: { date: string }): Promise<{ kcal: number }>;
+
+  /**
+   * Weight (kg), body fat (%) and lean body mass (kg) for the last `days`
+   * days (default 90, max 365): one record per local day with that day's
+   * latest reading of each. Days without readings are omitted; read access
+   * denied looks the same as no data.
+   */
+  getBodyMeasurements(options?: { days?: number }): Promise<{
+    records: { date: string; weightKg?: number; bodyFatPct?: number; leanMassKg?: number }[];
+  }>;
 
   /**
    * Write up to four HKQuantitySamples for a single eating event. Any field

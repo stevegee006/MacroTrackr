@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import type { FoodLogEntry, MacroTotals } from '@macrotracker/shared';
 import { MEAL_TYPES, MEAL_TYPE_LABELS, foodLogEntryName } from '@macrotracker/shared';
-import type { MacroKey } from './MacroRings';
+import type { MacroKey } from '@/components/dashboard/rings';
 
 type SortMode = 'meal' | 'total';
 

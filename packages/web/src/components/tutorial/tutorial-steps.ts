@@ -24,7 +24,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'macro-rings',
     title: 'Your Daily Progress',
-    body: 'These rings track Calories, Protein, Carbs, and Fat against your daily targets. Tap any ring to see a per-food breakdown. The streak counter shows how many days in a row you\u2019ve logged.',
+    body: 'The rings fill as you eat: calories outside, then protein, carbs and fat. The middle shows calories left for the day. Tap the rings, or a macro under them, for a per-food breakdown.',
     targetKey: 'macro-rings',
     placement: 'bottom',
   },
@@ -46,21 +46,22 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     placement: 'center',
   },
 
-  // ── Food Log ──
+  // ── Days ──
   {
-    id: 'log-date-nav',
-    title: 'Navigate Between Days',
-    body: 'Open the full log from the Dashboard. Use the arrows to view past days; tracking from here logs to the day you’re viewing.',
-    targetKey: 'log-date-nav',
+    id: 'week-strip',
+    title: 'Pick a Day',
+    body: 'Tap a day to see its rings and food. The dot under each day shows how it went: green on target, amber close, red over, grey under. Swipe for earlier weeks, or tap the calendar for the whole month. Tracking logs to the day you pick.',
+    targetKey: 'week-strip',
     placement: 'bottom',
-    route: '/log',
+    route: '/dashboard',
   },
   {
     id: 'log-entries',
-    title: 'Your Food Entries',
-    body: 'Each meal shows calorie and macro pill badges. Tap the pencil to edit servings, change the date, or move an item to a different meal.',
+    title: 'Your Food, by Meal',
+    body: 'Food is grouped by meal with a calorie total for each. Tap an item to change servings, meal or date, or to delete it. Swipe left to delete; Undo brings it back.',
     targetKey: 'log-entries',
     placement: 'top',
+    route: '/dashboard',
   },
 
   // ── Trends ──
@@ -104,7 +105,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'sharing',
     title: 'Share Your Progress',
-    body: 'Tap the share icon on your macro rings to generate a high-res image of your daily progress \u2014 complete with rings, fiber/sugar badges, and your streak. Share it with friends or save it!',
+    body: 'Tap the share icon on your macro rings to generate a high-res image of your daily progress \u2014 complete with your rings, fiber and sugar, and your streak. Share it with friends or save it!',
     targetKey: 'macro-rings',
     placement: 'bottom',
     route: '/dashboard',

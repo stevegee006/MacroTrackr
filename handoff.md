@@ -369,10 +369,10 @@ the phone. The only breakpoint left in the shell is `lg:pt-6` (top gap on
 desktop, where there is no safe-area inset).
 
 **UX redesign Phase 1: Track sheet (2026-12-05).** Spec:
-[`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md). Phases 2 to 4 are not built yet.
-- Nav is `Dashboard | Trends | [+ Track] | Nutrition | Profile`. `/log` is off
-  the nav until Phase 2 merges it into the Dashboard; the Dashboard's "Full
-  log" link reaches it, and the Dashboard nav item stays lit on `/log`.
+[`docs/UX_REDESIGN.md`](docs/UX_REDESIGN.md). Phase 2 is below; Phases 3 and 4
+are not built yet.
+- Nav is `Dashboard | Trends | [+ Track] | Nutrition | Profile`. `/log` is
+  gone (Phase 2); the Dashboard nav item stays lit on `/log` while it redirects.
 - The center **Track** button (`BottomNav.tsx`, `TrackButton`) opens the
   Track sheet; holding it opens the barcode camera inside the sheet. Keyboard
   works (click with `detail === 0`).
@@ -410,13 +410,46 @@ desktop, where there is no safe-area inset).
   `pnpm --filter @macrotracker/web test` (Vitest). There are still no API
   tests.
 
+**UX redesign Phase 2: Dashboard replaces Home and Log (2026-12-05).**
+- `/dashboard?date=YYYY-MM-DD` is the day view (no param = today; future
+  dates fall back to today). Track logs to the selected day.
+  `/log?date=` is a client-side redirect to it (`logRedirectTarget` in
+  `lib/dates.ts`); nothing links to `/log`.
+- `components/dashboard/`: `WeekStrip` (Sun to Sat, swipe or arrows, no
+  weeks after the current one), `MonthCalendar` (adherence colours, legend
+  with text, day summary card with View day / Copy to today),
+  `NestedRings` (calories outside, then P/C/F; centre is kcal left/over,
+  never the bare target; tap rings or a macro for the per-meal breakdown),
+  `MealGroups` (per-meal kcal, one line per entry, dashed "+ Add to {next
+  meal}"), `SwipeToDelete`, `EditEntrySheet` (has Delete, for mice),
+  `share-image.ts` (share PNG drawn with the same ring layout, `rings.ts`).
+- **Delete with Undo** (`use-pending-deletes.ts`): the entry is hidden and
+  subtracted from the totals at once; the DELETE is only sent when the 5 s
+  window closes (or the page unmounts / app backgrounds), so Undo keeps the
+  same entry id.
+- **Adherence** buckets live in `@macrotracker/shared`
+  (`constants/adherence.ts`): on target 90 to 105%, close 80 to <90%, over
+  >105%, under <80%, not logged. Today shows no colour while it is under or
+  close ("in progress").
+- **Daily targets:** `daily_targets` table (migration
+  `20261206_daily_targets`, `services/daily-target.service.ts`). Logging,
+  moving or copying food to a day snapshots the current targets for it:
+  today and later are kept in step with the plan, a past day keeps the
+  snapshot it has. `GET /food-log/range` now returns `targets` per day and
+  `GET /food-log/summary` uses that day's targets. Days logged before this
+  migration use the current targets.
+- **Copy day:** `POST /food-log/copy { fromDate, toDate }` copies every entry
+  (same meals, servings and totals, new ids); returns `{ copied }`.
+- Removed: `components/log/MacroRings.tsx` (the 4-across rings), the Log
+  page UI, the Dashboard's "Full log" link.
+
 | URL | Purpose |
 |---|---|
 | `/` | Client redirect gate → `/dashboard` or `/login` |
 | `/login`, `/register`, `/change-password` | Auth. Login and register both have password eye toggles (as of this session); register has a confirm-password field with live mismatch feedback |
 | `/oauth-callback` | Exchanges `?code` for tokens |
-| `/dashboard` | Macro rings + streak, **smart contextual greeting** (birthday, protein-on-target, streak milestones, etc.), today's log with pill badges and a "Full log" link to `/log` |
-| `/log` | Date-navigable food log grouped by meal type, edit/delete/move to another meal, macro pill badges on each meal header and each entry |
+| `/dashboard` | Home and day view (`?date=`): week strip / month calendar with adherence colours, nested rings + share, entries grouped by meal (tap to edit, swipe to delete), one-line smart greeting on today |
+| `/log` | Client redirect to `/dashboard`, keeping `?date=` |
 | `/scan` | Full-page fallback of the Track sheet (same content); keeps `?tab=`, `?date=`, `?foodId=` links and the iOS shortcut working |
 | `/nutrition` | AI-generated macro plans and meal plans |
 | `/trends` | **Nutrition tab**: 7-day macro bar charts. **Body tab**: 30-day line charts for weight, body fat, lean mass, plus circumferences that have data. Smooth catmull-rom curves with data-point dots, not the earlier jagged straight lines |
@@ -1219,8 +1252,10 @@ because the *reasons* are not in the diffs — the what is in `git log`.
 
 ### iOS app (`main`, as of 2026-12-05)
 
-On TestFlight (internal). Build **1.0.2 (5)** (from `main` at 00824dd, uploaded
-2026-12-05) is current: UX redesign Phase 1 (Track button and Track sheet,
+On TestFlight (internal). Build **1.0.2 (6)** (from `main` at 5ce8ede, uploaded
+2026-12-05) is current: everything in 1.0.2 (5) plus Track-themed Label, AI
+and Manual screens and a fade under the Track header. 1.0.2 (5) (00824dd) had
+UX redesign Phase 1 (Track button and Track sheet,
 quick add, favorites, recent foods), scanner straight to camera with ✕ back
 to the Track sheet, 65% sheet height, and the fixed Track header (no rows
 showing through on iOS). All confirmed on device. 1.0.2 (4) (39ade24) was
@@ -1333,8 +1368,8 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time. Build 5
-    uploaded 2026-12-05; the next upload is Build 6.
+M7. Remaining TestFlight builds: bump the Build number each time. Build 6
+    uploaded 2026-12-05; the next upload is Build 7.
 
 ### Web / backend
 

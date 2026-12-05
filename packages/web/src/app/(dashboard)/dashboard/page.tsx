@@ -1,21 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useCallback, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { CalendarDays, Check, Flame, Share2, X } from 'lucide-react';
+import type { DailySummary, FoodLogEntry, MacroTotals, MealType, UserProfile } from '@macrotracker/shared';
 import { apiFetch } from '@/lib/api-client';
 import { todayString, addDays } from '@/lib/utils';
-import { useAuth } from '@/providers/AuthProvider';
-import { MacroRings } from '@/components/log/MacroRings';
-import type { MacroKey } from '@/components/log/MacroRings';
+import { isDateString, longDate } from '@/lib/dates';
+import { useHealthKit } from '@/hooks/useHealthKit';
+import type { MacroKey } from '@/components/dashboard/rings';
 import { MacroBreakdownModal } from '@/components/log/MacroBreakdownModal';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
-import { Share2, Check, ChevronRight, Flame } from 'lucide-react';
-import { useHealthKit } from '@/hooks/useHealthKit';
-import type { DailySummary, FoodLogEntry, UserProfile } from '@macrotracker/shared';
-import { MEAL_TYPE_LABELS, foodLogEntryName } from '@macrotracker/shared';
-import Link from 'next/link';
-import { useTrack, useTrackViewedDate } from '@/components/track/TrackProvider';
+import { useDefaultMeal, useTrack, useTrackViewedDate } from '@/components/track/TrackProvider';
+import { NestedRings } from '@/components/dashboard/NestedRings';
+import { WeekStrip } from '@/components/dashboard/WeekStrip';
+import { MonthCalendar } from '@/components/dashboard/MonthCalendar';
+import { MealGroups } from '@/components/dashboard/MealGroups';
+import { EditEntrySheet } from '@/components/dashboard/EditEntrySheet';
+import { usePendingDeletes } from '@/components/dashboard/use-pending-deletes';
+import { useDayTotals } from '@/components/dashboard/use-day-totals';
+import { generateShareImage, shareMacrosImage } from '@/components/dashboard/share-image';
 
 function getSmartGreeting(
   profile: UserProfile | undefined,
@@ -118,275 +124,72 @@ function getSmartGreeting(
   return { emoji: '\ud83c\udf19', message: 'Good evening! How did your nutrition look today?' };
 }
 
-function drawRingToCanvas(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  radius: number,
-  value: number,
-  max: number,
-  color: string,
-  targetColor: string | null,
-  bgColor: string,
-) {
-  const strokeWidth = 8;
-  const progress = max > 0 ? Math.min(value / max, 1) : 0;
-  const isOver = value > max && max > 0;
-  const targetHit = value >= max && max > 0;
-  const activeColor = isOver ? '#ef4444' : targetHit && targetColor ? targetColor : color;
 
-  // Background ring
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.strokeStyle = bgColor;
-  ctx.lineWidth = strokeWidth;
-  ctx.stroke();
-
-  // Progress ring
-  if (progress > 0) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
-    ctx.strokeStyle = activeColor;
-    ctx.lineWidth = strokeWidth;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-  }
-
-  // Center text (remaining)
-  const remaining = Math.max(0, Math.round(max - value));
-  const display = isOver ? `+${Math.round(value - max)}` : `${remaining}`;
-  ctx.fillStyle = isOver ? '#ef4444' : targetHit && targetColor ? '#10b981' : '#e5e7eb';
-  ctx.font = `bold ${radius * 0.5}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(display, cx, cy);
-}
-
-function drawPill(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  text: string,
-  dotColor: string,
-  labelColor: string,
-  valueColor: string,
-  bgColor: string,
-  borderColor: string,
-  label: string,
-  value: string,
-) {
-  const font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  const boldFont = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.font = boldFont;
-  const labelW = ctx.measureText(label).width;
-  ctx.font = font;
-  const valueW = ctx.measureText(value).width;
-  const pillW = 10 + 6 + labelW + 6 + valueW + 12; // dot + gaps + padding
-  const pillH = 24;
-  const pillX = x - pillW / 2;
-  const pillY = y - pillH / 2;
-  const r = pillH / 2;
-
-  // Background + border
-  ctx.beginPath();
-  ctx.moveTo(pillX + r, pillY);
-  ctx.lineTo(pillX + pillW - r, pillY);
-  ctx.arc(pillX + pillW - r, pillY + r, r, -Math.PI / 2, Math.PI / 2);
-  ctx.lineTo(pillX + r, pillY + pillH);
-  ctx.arc(pillX + r, pillY + r, r, Math.PI / 2, -Math.PI / 2);
-  ctx.closePath();
-  ctx.fillStyle = bgColor;
-  ctx.fill();
-  ctx.strokeStyle = borderColor;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  // Dot
-  let cx = pillX + 10;
-  ctx.beginPath();
-  ctx.arc(cx, y, 3, 0, Math.PI * 2);
-  ctx.fillStyle = dotColor;
-  ctx.fill();
-  cx += 8;
-
-  // Label (bold)
-  ctx.font = boldFont;
-  ctx.fillStyle = labelColor;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, cx, y);
-  cx += labelW + 4;
-
-  // Value
-  ctx.font = font;
-  ctx.fillStyle = valueColor;
-  ctx.fillText(value, cx, y);
-}
-
-function generateShareImage(totals: DailySummary['totals'], targets: DailySummary['targets'], streak: number): Promise<Blob> {
-  return new Promise((resolve) => {
-    const dpr = 3; // High DPI for crisp rendering
-    const w = 600, h = 380;
-    const canvas = document.createElement('canvas');
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    canvas.style.width = w + 'px';
-    canvas.style.height = h + 'px';
-    const ctx = canvas.getContext('2d')!;
-    ctx.scale(dpr, dpr);
-
-    // Background
-    ctx.fillStyle = '#030712';
-    ctx.fillRect(0, 0, w, h);
-
-    const ringRadius = 44;
-    const ringY = 100;
-    const gap = 130;
-    const startX = (w - gap * 3) / 2;
-    const bgRing = '#374151';
-
-    const rings = [
-      { label: 'Calories', value: totals.calories, max: targets.calories, color: '#10b981', targetColor: null, unit: '' },
-      { label: 'Protein', value: totals.proteinG, max: targets.proteinG, color: '#ef4444', targetColor: '#10b981', unit: 'g' },
-      { label: 'Carbs', value: totals.carbsG, max: targets.carbsG, color: '#f59e0b', targetColor: null, unit: 'g' },
-      { label: 'Fat', value: totals.fatG, max: targets.fatG, color: '#3b82f6', targetColor: null, unit: 'g' },
-    ];
-
-    // Title
-    ctx.fillStyle = '#f3f4f6';
-    ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText("Today's Macros", w / 2, 36);
-
-    rings.forEach((r, i) => {
-      const cx = startX + i * gap;
-      drawRingToCanvas(ctx, cx, ringY, ringRadius, r.value, r.max, r.color, r.targetColor, bgRing);
-
-      // Value / target
-      const isOver = r.value > r.max && r.max > 0;
-      ctx.fillStyle = '#d1d5db';
-      ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      const valStr = `${Math.round(r.value)}`;
-      const maxStr = `/${Math.round(r.max)}${r.unit}`;
-      const valW = ctx.measureText(valStr).width;
-      ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      const maxW = ctx.measureText(maxStr).width;
-      const totalW = valW + maxW;
-      const startXPos = cx - totalW / 2;
-
-      ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillStyle = isOver ? '#ef4444' : '#e5e7eb';
-      ctx.fillText(valStr, startXPos, ringY + ringRadius + 22);
-      ctx.font = '13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.fillStyle = '#9ca3af';
-      ctx.fillText(maxStr, startXPos + valW, ringY + ringRadius + 22);
-
-      // Label
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#9ca3af';
-      ctx.font = '12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.fillText(r.label, cx, ringY + ringRadius + 40);
-    });
-
-    // Divider line
-    const dividerY = ringY + ringRadius + 56;
-    ctx.strokeStyle = '#1f2937';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(40, dividerY);
-    ctx.lineTo(w - 40, dividerY);
-    ctx.stroke();
-
-    // Fiber & Sugar pills
-    const pillY = dividerY + 24;
-    const pillGap = 130;
-    drawPill(ctx, w / 2 - pillGap / 2, pillY, '', '#22c55e', '#15803d', '#9ca3af', 'rgba(34,197,94,0.08)', 'rgba(34,197,94,0.15)', 'Fiber', `${totals.fiberG}/${targets.fiberG}g`);
-    drawPill(ctx, w / 2 + pillGap / 2, pillY, '', '#a855f7', '#7e22ce', '#9ca3af', 'rgba(168,85,247,0.08)', 'rgba(168,85,247,0.15)', 'Sugar', `${totals.sugarG}/${targets.sugarG}g`);
-
-    // Streak pill (if applicable)
-    if (streak > 0) {
-      const streakY = pillY + 32;
-      const streakText = `${streak} day streak`;
-      ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      const streakW = ctx.measureText(streakText).width + 36;
-      const streakH = 24;
-      const sx = w / 2 - streakW / 2;
-      const sr = streakH / 2;
-
-      ctx.beginPath();
-      ctx.moveTo(sx + sr, streakY - sr);
-      ctx.lineTo(sx + streakW - sr, streakY - sr);
-      ctx.arc(sx + streakW - sr, streakY, sr, -Math.PI / 2, Math.PI / 2);
-      ctx.lineTo(sx + sr, streakY + sr);
-      ctx.arc(sx + sr, streakY, sr, Math.PI / 2, -Math.PI / 2);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(249,115,22,0.08)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(249,115,22,0.2)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      // Flame emoji substitute (orange circle)
-      ctx.beginPath();
-      ctx.arc(sx + 14, streakY, 4, 0, Math.PI * 2);
-      ctx.fillStyle = '#f97316';
-      ctx.fill();
-
-      ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.fillStyle = '#c2410c';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(streakText, sx + 24, streakY);
-    }
-
-    // Branding
-    ctx.fillStyle = '#4b5563';
-    ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText('macrotrackr', w / 2, h - 12);
-
-    canvas.toBlob((blob) => resolve(blob!), 'image/png');
-  });
-}
-
+// The Dashboard is the home screen and the day view (it replaced /log):
+// week strip (or month calendar), nested rings for the selected day and its
+// entries grouped by meal. The day lives in the URL (?date=YYYY-MM-DD), so
+// it is linkable and survives refresh; no param means today.
+// useSearchParams needs a Suspense boundary for the static export.
 export default function DashboardPage() {
-  const { user } = useAuth();
+  return (
+    <Suspense fallback={<div className="flex justify-center py-12"><Spinner /></div>}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+function Dashboard() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const today = todayString();
+  const param = searchParams.get('date');
+  const date = isDateString(param) && param <= today ? param : today;
+  const isToday = date === today;
+
+  const selectDate = useCallback(
+    (d: string) => {
+      router.replace(d === todayString() ? '/dashboard' : `/dashboard?date=${d}`, { scroll: false });
+    },
+    [router],
+  );
+
   const { openTrack } = useTrack();
-  useTrackViewedDate(today);
+  useTrackViewedDate(date);
+  const defaultMeal = useDefaultMeal();
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [shared, setShared] = useState(false);
   const [activeMacro, setActiveMacro] = useState<MacroKey | null>(null);
+  const [editing, setEditing] = useState<FoodLogEntry | null>(null);
+  const { hidden, remove } = usePendingDeletes();
 
   const { data: summary, isLoading: summaryLoading } = useQuery({
-    queryKey: ['food-log-summary', today],
-    queryFn: () => apiFetch<{ data: DailySummary }>(`/food-log/summary?date=${today}`),
+    queryKey: ['food-log-summary', date],
+    queryFn: () => apiFetch<{ data: DailySummary }>(`/food-log/summary?date=${date}`),
+    placeholderData: (prev) => prev,
   });
 
   const { data: entries, isLoading: entriesLoading } = useQuery({
-    queryKey: ['food-log', today],
-    queryFn: () => apiFetch<{ data: FoodLogEntry[] }>(`/food-log?date=${today}`),
+    queryKey: ['food-log', date],
+    queryFn: () => apiFetch<{ data: FoodLogEntry[] }>(`/food-log?date=${date}`),
+    placeholderData: (prev) => prev,
   });
 
-  // Profile for birthday check
   const { data: profileData } = useQuery({
     queryKey: ['profile'],
     queryFn: () => apiFetch<{ data: UserProfile }>('/users/me/profile'),
   });
 
-  // Fetch last 30 days for streak calculation
+  // Last 30 days for the streak (consecutive logged days ending today).
   const thirtyDaysAgo = addDays(today, -30);
-  const { data: rangeData } = useQuery({
-    queryKey: ['food-log-range', thirtyDaysAgo, today],
-    queryFn: () =>
-      apiFetch<{ data: { date: string; totals: { calories: number } }[] }>(
-        `/food-log/range?from=${thirtyDaysAgo}&to=${today}`,
-      ),
-  });
+  const { byDate: recent } = useDayTotals(thirtyDaysAgo, today);
+  let streak = 0;
+  for (let i = 0; i <= 30; i++) {
+    const day = recent.get(addDays(today, -i));
+    if (day && day.entries > 0) streak++;
+    else break;
+  }
 
-  if (summaryLoading || entriesLoading) {
+  if ((summaryLoading && !summary) || (entriesLoading && !entries)) {
     return (
       <div className="flex justify-center py-12">
         <Spinner />
@@ -395,173 +198,128 @@ export default function DashboardPage() {
   }
 
   const s = summary?.data;
-  const logs = entries?.data ?? [];
+  // Entries being deleted (Undo still possible) are hidden and taken out of
+  // the totals straight away.
+  const logs = (entries?.data ?? []).filter((e) => !hidden.has(e.id));
+  const totals: MacroTotals | undefined = s && subtractHidden(s.totals, [...hidden.values()], date);
+  const greeting = isToday ? getSmartGreeting(profileData?.data, totals, s?.targets, streak, logs.length) : null;
 
-  // Phase-2 HealthKit used to inflate targets.calories by today's burn,
-  // but that model invites eating MORE to match a moving goalpost — the
-  // opposite of what someone on a deficit actually wants. We now treat
-  // the burn as a surfaced deficit instead: target stays fixed, and the
-  // burn row below the macro ring displays activity as working alongside
-  // under-eating toward a combined daily deficit from target.
-
-  // Calculate streak: consecutive days with logged food ending today
-  const loggedDates = new Set(
-    (rangeData?.data ?? [])
-      .filter((d) => d.totals.calories > 0)
-      .map((d) => d.date.split('T')[0]),
-  );
-  let streak = 0;
-  for (let i = 0; i <= 30; i++) {
-    const d = addDays(today, -i);
-    if (loggedDates.has(d)) {
-      streak++;
-    } else {
-      break;
+  async function share() {
+    if (!s || !totals) return;
+    try {
+      const title = isToday ? 'Today’s Macros' : `Macros · ${longDate(date)}`;
+      const blob = await generateShareImage(totals, s.targets, isToday ? streak : 0, title);
+      const result = await shareMacrosImage(blob);
+      if (result === 'downloaded') {
+        setShared(true);
+        setTimeout(() => setShared(false), 2000);
+      }
+    } catch {
+      // Nothing useful to show; the share sheet reports its own errors.
     }
   }
 
-  const greeting = getSmartGreeting(profileData?.data, s?.totals, s?.targets, streak, logs.length);
-
-  const MEAL_COLORS: Record<string, string> = {
-    BREAKFAST: 'bg-amber-500',
-    LUNCH: 'bg-blue-500',
-    DINNER: 'bg-purple-500',
-    SNACK: 'bg-rose-400',
-  };
-
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 uppercase tracking-wide mb-0.5">
-          {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-        </p>
-        <h1 className="text-2xl font-bold tracking-tight">
-          Hi, {user?.displayName?.split(' ')[0] || 'there'}
-        </h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-          {greeting.emoji} {greeting.message}
-        </p>
-      </div>
-
-      <div>
-        {s && (
-          <Card className="relative overflow-hidden border-emerald-200/50 dark:border-emerald-800/30 bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-900/50" data-tutorial="macro-rings">
-            <div className="pointer-events-none absolute -top-8 -right-8 h-32 w-32 rounded-full bg-emerald-500/5 dark:bg-emerald-400/5 blur-2xl" />
-            <button
-              onClick={async () => {
-                try {
-                  const blob = await generateShareImage(s.totals, s.targets, streak);
-                  const file = new File([blob], 'macros.png', { type: 'image/png' });
-                  if (navigator.share && navigator.canShare?.({ files: [file] })) {
-                    await navigator.share({ files: [file] });
-                  } else if (navigator.share) {
-                    await navigator.share({ files: [file] });
-                  } else {
-                    // Desktop fallback: download the image
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'macros.png';
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    setShared(true);
-                    setTimeout(() => setShared(false), 2000);
-                  }
-                } catch (e: any) {
-                  if (e?.name !== 'AbortError') {
-                    // Fallback: download the image
-                    const blob = await generateShareImage(s.totals, s.targets, streak);
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'macros.png';
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    setShared(true);
-                    setTimeout(() => setShared(false), 2000);
-                  }
-                }
-              }}
-              className="absolute top-3 right-3 p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 dark:hover:text-gray-300 dark:hover:bg-gray-800 transition-colors"
-              title="Share macros"
-            >
-              {shared ? <Check className="h-4 w-4 text-emerald-500" /> : <Share2 className="h-4 w-4" />}
-            </button>
-            <MacroRings totals={s.totals} targets={s.targets} onRingTap={setActiveMacro} streak={streak} />
-            <HealthKitBurnRow
-              eatenCalories={s.totals.calories}
-              targetCalories={s.targets.calories}
-            />
-          </Card>
-        )}
-
-        <div className="space-y-4 mt-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Today&apos;s Log</h2>
-            {/* /log stays reachable here until Phase 2 merges it into the Dashboard. */}
-            <Link
-              href="/log"
-              className="flex min-h-[44px] items-center gap-1 text-sm font-semibold text-emerald-600 dark:text-emerald-400"
-            >
-              Full log <ChevronRight className="h-4 w-4" aria-hidden />
-            </Link>
-          </div>
-
-          {logs.length === 0 ? (
-            <Card className="py-10 text-center">
-              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-100 dark:border-emerald-800/50">
-                <span className="text-2xl">🥗</span>
-              </div>
-              <p className="font-semibold text-gray-700 dark:text-gray-200">Nothing logged yet</p>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Start tracking to hit your goals today</p>
-              <button
-                type="button"
-                onClick={() => openTrack({ date: today })}
-                className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 active:scale-95 transition-all"
-              >
-                + Add Your First Food
-              </button>
-            </Card>
-          ) : (
-            <div className="space-y-2">
-              {logs.map((entry) => (
-                <Card key={entry.id} className="flex gap-0 p-0 overflow-hidden">
-                  <div className={`w-1.5 shrink-0 rounded-l-2xl ${MEAL_COLORS[entry.mealType] ?? 'bg-gray-400'}`} />
-                  <div className="flex-1 min-w-0 py-2.5 px-3 flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium truncate">{foodLogEntryName(entry)}</p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                        {MEAL_TYPE_LABELS[entry.mealType]} &middot;{' '}
-                        {entry.foodItemId ? <>{entry.servingQty} &times; {entry.servingSizeG}g</> : 'Quick add'}
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1 shrink-0">
-                      <span className="inline-flex items-center justify-center rounded-full bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-800/30 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                        {Math.round(entry.totalCalories)}cal
-                      </span>
-                      <span className="inline-flex items-center justify-center rounded-full bg-red-50 dark:bg-red-950/30 border border-red-100 dark:border-red-800/30 px-1.5 py-0.5 text-[10px] font-medium text-red-600 dark:text-red-400">
-                        P:{Math.round(entry.totalProteinG)}g
-                      </span>
-                      <span className="inline-flex items-center justify-center rounded-full bg-amber-50 dark:bg-amber-950/30 border border-amber-100 dark:border-amber-800/30 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                        C:{Math.round(entry.totalCarbsG)}g
-                      </span>
-                      <span className="inline-flex items-center justify-center rounded-full bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-800/30 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
-                        F:{Math.round(entry.totalFatG)}g
-                      </span>
-                    </div>
-                  </div>
-                </Card>
-              ))}
-            </div>
+    <div className="space-y-5">
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+          <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
+            {isToday ? `Today · ${longDate(date)}` : longDate(date)}
+          </p>
+          {greeting && (
+            <p className="mt-0.5 truncate text-sm text-gray-500 dark:text-gray-400">
+              {greeting.emoji} {greeting.message}
+            </p>
           )}
         </div>
-      </div>
+        <div className="flex shrink-0 items-center gap-2">
+        {!isToday && (
+          <button
+            type="button"
+            onClick={() => {
+              selectDate(today);
+              setCalendarOpen(false);
+            }}
+            className="flex h-11 items-center rounded-full border border-emerald-500 px-4 text-sm font-semibold text-emerald-600 transition-colors hover:bg-emerald-500/10 dark:text-emerald-400"
+          >
+            Today
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setCalendarOpen((o) => !o)}
+          aria-label={calendarOpen ? 'Close calendar' : 'Open calendar'}
+          aria-expanded={calendarOpen}
+          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-colors ${
+            calendarOpen
+              ? 'border-emerald-500 bg-emerald-500 text-gray-950'
+              : 'border-gray-200 text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800'
+          }`}
+        >
+          {calendarOpen ? <X className="h-5 w-5" /> : <CalendarDays className="h-5 w-5" />}
+        </button>
+        </div>
+      </header>
 
-      {activeMacro && s && (
+      {calendarOpen ? (
+        <MonthCalendar
+          selected={date}
+          onViewDay={(d) => {
+            selectDate(d);
+            setCalendarOpen(false);
+          }}
+        />
+      ) : (
+        <WeekStrip selected={date} onSelect={selectDate} />
+      )}
+
+      {s && totals && (
+        <Card className="relative overflow-hidden">
+          <button
+            type="button"
+            onClick={() => void share()}
+            className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-full text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+            aria-label="Share macros"
+          >
+            {shared ? <Check className="h-5 w-5 text-emerald-500" /> : <Share2 className="h-5 w-5" />}
+          </button>
+          <NestedRings totals={totals} targets={s.targets} streak={isToday ? streak : undefined} onOpen={setActiveMacro} />
+          {isToday && <HealthKitBurnRow eatenCalories={totals.calories} targetCalories={s.targets.calories} />}
+        </Card>
+      )}
+
+      {logs.length === 0 ? (
+        <Card className="py-8 text-center">
+          <p className="font-semibold text-gray-700 dark:text-gray-200">Nothing logged {isToday ? 'yet' : 'this day'}</p>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            {isToday ? 'Start tracking to hit your goals today' : 'Track food to fill in this day'}
+          </p>
+          <button
+            type="button"
+            onClick={() => openTrack({ date })}
+            className="mt-4 inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-emerald-500 px-5 text-[15px] font-bold text-gray-950 active:scale-95"
+          >
+            + Track food
+          </button>
+        </Card>
+      ) : (
+        <MealGroups
+          entries={logs}
+          fallbackMeal={isToday ? defaultMeal() : 'BREAKFAST'}
+          onEdit={setEditing}
+          onDelete={remove}
+          onAdd={(meal: MealType) => openTrack({ date, meal })}
+        />
+      )}
+
+      <EditEntrySheet entry={editing} onClose={() => setEditing(null)} onDelete={remove} />
+
+      {activeMacro && s && totals && (
         <MacroBreakdownModal
           macro={activeMacro}
           entries={logs}
-          totals={s.totals}
+          totals={totals}
           targets={s.targets}
           onClose={() => setActiveMacro(null)}
         />
@@ -570,7 +328,22 @@ export default function DashboardPage() {
   );
 }
 
-// Thin row beneath the MacroRings that surfaces today's active-energy burn
+/** Totals minus entries pending deletion on `date`. */
+function subtractHidden(totals: MacroTotals, hidden: FoodLogEntry[], date: string): MacroTotals {
+  const out = { ...totals };
+  for (const e of hidden) {
+    if (e.logDate.slice(0, 10) !== date) continue;
+    out.calories = Math.max(0, Math.round(out.calories - e.totalCalories));
+    out.proteinG = Math.max(0, Math.round(out.proteinG - e.totalProteinG));
+    out.carbsG = Math.max(0, Math.round(out.carbsG - e.totalCarbsG));
+    out.fatG = Math.max(0, Math.round(out.fatG - e.totalFatG));
+    out.fiberG = Math.max(0, Math.round(out.fiberG - (e.totalFiberG ?? 0)));
+    out.sugarG = Math.max(0, Math.round(out.sugarG - (e.totalSugarG ?? 0)));
+  }
+  return out;
+}
+
+// Thin row beneath the rings that surfaces today's active-energy burn
 // from Apple Health, iOS only. Copy switches based on the "count as
 // deficit" preference:
 //   - Off: awareness only ("+X cal from activity today")

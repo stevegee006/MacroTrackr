@@ -276,37 +276,43 @@ if (existsSync(appDelegate)) {
   }
 }
 
-if (!existsSync(sceneDelegate)) {
-  console.warn(`  ⚠️  SceneDelegate.swift NOT FOUND at ${sceneDelegate}`);
-  console.warn(`      Capacitor 8 projects should have one. Home-screen shortcuts will NOT work.`);
-  console.warn(`      Open Xcode, add "SceneDelegate.swift" to the App target, then rerun cap:sync.`);
-} else {
-  let swift = readFileSync(sceneDelegate, 'utf8');
-  const before = swift;
-  // Diagnose whether the Capacitor default scene(_:willConnectTo:options:)
-  // method is present before patching. If it's not, we can't inject the
-  // cold-launch branch and the warm-resume handler won't help for first
-  // launches.
-  if (!/func scene\(_ scene: UIScene,\s*willConnectTo session: UISceneSession,\s*options connectionOptions: UIScene\.ConnectionOptions\)/.test(swift)) {
-    console.warn(`  ⚠️  SceneDelegate.swift missing willConnectTo method — cold launch branch will NOT inject.`);
-    console.warn(`      File signature may differ from Capacitor's template. Share the file contents so we can adjust the regex.`);
-  }
+// Always write the whole file from a known-good template. Earlier revisions
+// tried to strip-and-reinsert with regex, which chewed through the rest of
+// the file on re-runs (greedy brace matching ate the scene body + class
+// close). Overwriting is safer AND makes the file trivially idempotent: the
+// bytes are the same every run, so there's nothing to drift.
+const SCENE_DELEGATE_TEMPLATE = `import UIKit
+import Capacitor
 
-  // Self-healing: always strip previous patches before re-inserting. Keeps
-  // re-runs idempotent and lets us fix mistakes by just editing this
-  // script and re-running cap:sync.
-  swift = swift.replace(
-    /\n\s*\/\/ MacroTrackrQuickActions warm-resume[\s\S]*?completionHandler\(true\)\s*\}\s*/,
-    '\n',
-  );
-  swift = swift.replace(
-    /\n\s*\/\/ MacroTrackrQuickActions cold-launch[\s\S]*?\}\s*\}\s*/,
-    '\n',
-  );
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
 
-  // Warm resume handler — inject before the LAST `}` (closes the
-  // SceneDelegate class).
-  const warmHandler = `
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        ${QUICK_ACTION_MARKER} cold-launch
+        if let shortcutItem = connectionOptions.shortcutItem,
+           shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
+            UserDefaults.standard.set("scan", forKey: "_cap_${QUICK_ACTION_PREF_KEY}")
+            UserDefaults.standard.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
+        }
+
+        guard let _ = (scene as? UIWindowScene) else { return }
+    }
+
+    func sceneDidDisconnect(_ scene: UIScene) {
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+    }
+
+    func sceneDidEnterBackground(_ scene: UIScene) {
+    }
+
     ${QUICK_ACTION_MARKER} warm-resume
     func windowScene(_ windowScene: UIWindowScene,
                      performActionFor shortcutItem: UIApplicationShortcutItem,
@@ -317,32 +323,21 @@ if (!existsSync(sceneDelegate)) {
         }
         completionHandler(true)
     }
+}
 `;
-  const lastBrace = swift.lastIndexOf('}');
-  if (lastBrace !== -1) {
-    swift = swift.slice(0, lastBrace) + warmHandler + swift.slice(lastBrace);
-  }
 
-  // Cold launch — iOS passes the selected shortcut on
-  // UISceneConnectionOptions.shortcutItem. Inject near the top of
-  // scene(_:willConnectTo:options:).
-  swift = swift.replace(
-    /(func scene\(_ scene: UIScene,\s*willConnectTo session: UISceneSession,\s*options connectionOptions: UIScene\.ConnectionOptions\)\s*\{)/,
-    `$1
-        ${QUICK_ACTION_MARKER} cold-launch
-        if let shortcutItem = connectionOptions.shortcutItem,
-           shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
-            UserDefaults.standard.set("scan", forKey: "_cap_${QUICK_ACTION_PREF_KEY}")
-            UserDefaults.standard.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
-        }`,
-  );
-
-  if (swift !== before) {
-    writeFileSync(sceneDelegate, swift);
-    console.log(`  SceneDelegate.swift: quick-action handlers refreshed`);
+if (!existsSync(sceneDelegate)) {
+  console.warn(`  ⚠️  SceneDelegate.swift NOT FOUND at ${sceneDelegate}`);
+  console.warn(`      Writing fresh template with quick-action patches.`);
+  writeFileSync(sceneDelegate, SCENE_DELEGATE_TEMPLATE);
+  console.log(`  SceneDelegate.swift: created from template with quick-action handlers`);
+  changed = true;
+} else {
+  const current = readFileSync(sceneDelegate, 'utf8');
+  if (current !== SCENE_DELEGATE_TEMPLATE) {
+    writeFileSync(sceneDelegate, SCENE_DELEGATE_TEMPLATE);
+    console.log(`  SceneDelegate.swift: rewritten from template (quick-action handlers in place)`);
     changed = true;
-  } else {
-    console.warn(`  ⚠️  SceneDelegate.swift present but no changes applied — regex likely did not match. Share the file contents.`);
   }
 }
 

@@ -84,6 +84,35 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
     };
   }, [open, onClose]);
 
+  // Swipe-down-to-dismiss. Track vertical drag from the top of the sheet;
+  // on release, if dragged more than the threshold (or swiped fast),
+  // close. Otherwise snap back. Only tracks downward drags.
+  const [dragY, setDragY] = useState(0);
+  const dragStartY = useRef<number | null>(null);
+  const dragStartT = useRef<number>(0);
+
+  function onTouchStart(e: React.TouchEvent) {
+    dragStartY.current = e.touches[0].clientY;
+    dragStartT.current = Date.now();
+  }
+  function onTouchMove(e: React.TouchEvent) {
+    if (dragStartY.current === null) return;
+    const dy = e.touches[0].clientY - dragStartY.current;
+    // Only track downward drag — upward feels wrong on a bottom sheet.
+    setDragY(Math.max(0, dy));
+  }
+  function onTouchEnd() {
+    if (dragStartY.current === null) return;
+    const dt = Date.now() - dragStartT.current;
+    const velocity = dragY / Math.max(dt, 1); // px per ms
+    const shouldClose = dragY > 100 || (velocity > 0.5 && dragY > 20);
+    dragStartY.current = null;
+    if (shouldClose) {
+      onClose();
+    }
+    setDragY(0);
+  }
+
   if (!rendered || !mounted) return null;
 
   // Portal to body — this is critical. BottomNav uses `transform:
@@ -118,14 +147,24 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
         onClick={onClose}
       />
 
-      {/* Sheet — slides up from below */}
+      {/* Sheet — slides up from below, swipe down to dismiss */}
       <div
         className="relative w-full max-w-md rounded-t-3xl bg-white dark:bg-gray-900 shadow-2xl px-6 pt-3 pb-8 pb-safe"
         style={{
-          transform: shown ? 'translateY(0)' : 'translateY(100%)',
-          transition: 'transform 300ms cubic-bezier(0.32, 0.72, 0, 1)',
+          transform: shown
+            ? `translateY(${dragY}px)`
+            : 'translateY(100%)',
+          // No transition while actively dragging — the finger owns it.
+          transition: dragY > 0
+            ? 'none'
+            : 'transform 300ms cubic-bezier(0.32, 0.72, 0, 1)',
+          touchAction: 'none',
         }}
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}
       >
         {/* Drag handle */}
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-gray-300 dark:bg-gray-700" />

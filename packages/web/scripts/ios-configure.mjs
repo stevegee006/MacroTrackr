@@ -293,10 +293,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         NSLog("[MacroTrackr] scene willConnectTo — shortcutItem=\\(String(describing: connectionOptions.shortcutItem?.type))")
         if let shortcutItem = connectionOptions.shortcutItem,
            shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
-            UserDefaults.standard.set("scan", forKey: "_cap_${QUICK_ACTION_PREF_KEY}")
-            UserDefaults.standard.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
-            UserDefaults.standard.synchronize()
-            NSLog("[MacroTrackr] cold-launch: wrote 'scan' to UserDefaults")
+            // @capacitor/preferences v8 uses UserDefaults(suiteName: "CapacitorStorage").
+            // Writing to UserDefaults.standard was reading back as null on the JS side.
+            if let suite = UserDefaults(suiteName: "CapacitorStorage") {
+                suite.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
+                suite.synchronize()
+            }
+            NSLog("[MacroTrackr] cold-launch: wrote 'scan' to CapacitorStorage")
         }
 
         guard let _ = (scene as? UIWindowScene) else { return }
@@ -323,10 +326,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                      completionHandler: @escaping (Bool) -> Void) {
         NSLog("[MacroTrackr] windowScene performActionFor — type=\\(shortcutItem.type)")
         if shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
-            UserDefaults.standard.set("scan", forKey: "_cap_${QUICK_ACTION_PREF_KEY}")
-            UserDefaults.standard.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
-            UserDefaults.standard.synchronize()
-            NSLog("[MacroTrackr] warm-resume: wrote 'scan' to UserDefaults")
+            // @capacitor/preferences v8 uses the "CapacitorStorage" suite, NOT
+            // UserDefaults.standard with a _cap_ prefix. The earlier wiring
+            // wrote to the wrong store and the JS pref read came back null.
+            if let suite = UserDefaults(suiteName: "CapacitorStorage") {
+                suite.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
+                suite.synchronize()
+            }
+            NSLog("[MacroTrackr] warm-resume: wrote 'scan' to CapacitorStorage")
         }
         completionHandler(true)
     }
@@ -385,6 +392,15 @@ public class MacroTrackerBarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
 
     static let foodFormats = ["EAN_13", "EAN_8", "UPC_A", "UPC_E"]
 
+    // Strong reference to the scanner's dedicated UIWindow. Presenting a
+    // view controller from the Capacitor bridge VC left the WKWebView's
+    // BottomNav visible on this device (two UIScreen instances were
+    // showing up in logs, suggesting Capacitor's bridge wasn't in the key
+    // window). An overlay UIWindow at .alert+100 level sits above
+    // EVERYTHING — the webview, every CSS layer, the status bar — with no
+    // ambiguity.
+    private var scannerWindow: UIWindow?
+
     @objc func isSupported(_ call: CAPPluginCall) {
         call.resolve(["supported": AVCaptureDevice.default(for: .video) != nil])
     }
@@ -393,25 +409,32 @@ public class MacroTrackerBarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
         let asked = (call.getArray("formats") as? [String] ?? [])
             .filter { Self.foodFormats.contains($0) }
         let formats = Set(asked.isEmpty ? Self.foodFormats : asked)
-        let open = {
+        let open = { [weak self] in
             DispatchQueue.main.async {
-                // Present from the topmost view controller in the key window,
-                // not self.bridge?.viewController. The Capacitor bridge VC's
-                // view can be sized by the webview's safe-area handling so
-                // that a .fullScreen modal from it only covers the bridge VC
-                // and leaves the BottomNav visible. The window's root always
-                // fills the screen.
-                let keyWindow = UIApplication.shared.connectedScenes
-                    .compactMap { $0 as? UIWindowScene }
-                    .flatMap { $0.windows }
-                    .first { $0.isKeyWindow }
-                guard let root = keyWindow?.rootViewController ?? self.bridge?.viewController else {
+                guard let self = self else {
+                    call.reject("plugin released")
+                    return
+                }
+                // Pick the active foreground scene. Falls back to any
+                // window scene if nothing is in the foreground state —
+                // shouldn't happen when the user just tapped our button,
+                // but belt-and-suspenders.
+                let scene = UIApplication.shared.connectedScenes
+                    .compactMap({ $0 as? UIWindowScene })
+                    .first { $0.activationState == .foregroundActive }
+                    ?? UIApplication.shared.connectedScenes
+                        .compactMap({ $0 as? UIWindowScene })
+                        .first
+                guard let windowScene = scene else {
                     call.reject("camera not available")
                     return
                 }
-                var top: UIViewController = root
-                while let presented = top.presentedViewController { top = presented }
-                let screen = MacroTrackerScanViewController(formats: formats) { value, format, error in
+                let vc = MacroTrackerScanViewController(formats: formats) { [weak self] value, format, error in
+                    // Tear down the overlay window — releasing it releases
+                    // the VC which releases the capture session.
+                    self?.scannerWindow?.isHidden = true
+                    self?.scannerWindow?.rootViewController = nil
+                    self?.scannerWindow = nil
                     if let value = value {
                         call.resolve([
                             "barcodes": [[
@@ -424,9 +447,11 @@ public class MacroTrackerBarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
                         call.reject(error ?? "scan canceled")
                     }
                 }
-                screen.modalPresentationStyle = .fullScreen
-                screen.modalPresentationCapturesStatusBarAppearance = true
-                top.present(screen, animated: true)
+                let window = UIWindow(windowScene: windowScene)
+                window.rootViewController = vc
+                window.windowLevel = UIWindow.Level.alert + 100
+                window.makeKeyAndVisible()
+                self.scannerWindow = window
             }
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -600,7 +625,13 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
         guard let answer = answer else { return }
         self.answer = nil
         queue.async { [session] in if session.isRunning { session.stopRunning() } }
-        dismiss(animated: true) { answer(value, format, error) }
+        // Fade the overlay window out — the plugin's callback tears down
+        // the window, which releases this VC and the capture session.
+        UIView.animate(withDuration: 0.2, animations: {
+            self.view.window?.alpha = 0
+        }) { _ in
+            answer(value, format, error)
+        }
     }
 }
 `;

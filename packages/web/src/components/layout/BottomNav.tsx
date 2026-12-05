@@ -29,7 +29,16 @@ export function BottomNav() {
   return (
     <>
       <nav
-        style={{ transform: 'translateZ(0)' }}
+        style={{
+          transform: 'translateZ(0)',
+          // Hide the nav while the quick-action sheet is open — iOS Safari's
+          // compositor paints the nav above the sheet regardless of z-index
+          // (the nav's transform promotes it to its own layer). Simplest fix:
+          // step out of the way, step back when the sheet closes.
+          opacity: menuOpen ? 0 : 1,
+          pointerEvents: menuOpen ? 'none' : 'auto',
+          transition: 'opacity 150ms ease-out',
+        }}
         className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200 bg-white pb-safe dark:border-gray-700 dark:bg-gray-900 lg:hidden"
       >
         <div className="flex items-center justify-around px-2 pt-1.5 pb-1">

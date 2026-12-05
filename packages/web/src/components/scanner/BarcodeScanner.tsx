@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ScanBarcode, X, Flashlight, FlashlightOff } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
@@ -29,6 +30,13 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
+  // Portal mount — only enable after mount so SSR/static-export doesn't trip
+  // on document. Needed because the /scan page lives inside the dashboard
+  // layout's `<main class="max-w-lg px-4 pb-...">` wrapper whose parents
+  // form a non-viewport containing block for `position: fixed`. Without a
+  // portal the "fullscreen" overlay gets clipped to that wrapper.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
 
   async function startScanning() {
     setPermissionDenied(false);
@@ -137,14 +145,21 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart]);
 
-  if (isScanning) {
-    return (
-      <div className="fixed inset-0 z-[90] bg-black">
+  if (isScanning && mounted) {
+    return createPortal(
+      <div
+        className="fixed inset-0 z-[9998] bg-black"
+        style={{ transform: 'translateZ(0)' }}
+      >
         {/* html5-qrcode injects a <video> here with its own inline styles
             (width:100%, height:auto) which letterboxes on phone screens.
             Force it to cover the full overlay with object-fit:cover. */}
         <style>{`
           #barcode-scanner { position: absolute; inset: 0; overflow: hidden; }
+          #barcode-scanner, #barcode-scanner > * {
+            width: 100% !important;
+            height: 100% !important;
+          }
           #barcode-scanner video {
             width: 100% !important;
             height: 100% !important;
@@ -165,7 +180,7 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
           type="button"
           aria-label="Close scanner"
           onClick={() => void stopScanning()}
-          className="absolute left-4 top-safe-offset-4 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm active:scale-95"
+          className="absolute left-4 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm active:scale-95"
           style={{ top: 'calc(env(safe-area-inset-top, 0px) + 1rem)' }}
         >
           <X className="h-5 w-5" />
@@ -183,7 +198,8 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
             {torchOn ? <Flashlight className="h-5 w-5" /> : <FlashlightOff className="h-5 w-5" />}
           </button>
         )}
-      </div>
+      </div>,
+      document.body,
     );
   }
 

@@ -42,20 +42,35 @@ export function installAppLifecycleHandlers(
   let backgroundedAt: number | null = null;
   let detached = false;
 
-  async function consumePendingQuickAction() {
+  async function tryConsume(): Promise<boolean> {
     try {
       const { Preferences } = await import('@capacitor/preferences');
       const { value } = await Preferences.get({ key: PENDING_ACTION_KEY });
       if (value === 'scan') {
         await Preferences.remove({ key: PENDING_ACTION_KEY });
         onQuickAction('/scan');
+        return true;
       }
     } catch {
-      // Preferences unavailable — ignore and continue.
+      // Preferences unavailable — ignore.
+    }
+    return false;
+  }
+
+  // Try several times after a trigger — `windowScene(_:performActionFor:)`
+  // on the Swift side can fire AFTER JS's appStateChange event, so a single
+  // immediate read races and misses. Retrying at 0/150/400/800ms covers the
+  // common timing without waiting long enough to be noticeable.
+  async function consumePendingQuickAction() {
+    const delays = [0, 150, 400, 800];
+    for (const delay of delays) {
+      if (detached) return;
+      if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+      if (await tryConsume()) return;
     }
   }
 
-  // Cold-launch case: AppDelegate wrote the key before React mounted.
+  // Cold-launch case: SceneDelegate wrote the key before React mounted.
   void consumePendingQuickAction();
 
   const listenerPromise = (async () => {

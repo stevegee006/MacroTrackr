@@ -71,7 +71,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           it exact across devices: 5.5rem of visual clearance above the nav + the
           device's actual safe-area-inset-bottom.
         */}
-        <main className="mx-auto max-w-lg lg:max-w-5xl px-4 lg:px-8 pt-safe pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6">{children}</main>
+        <main className="mx-auto max-w-lg lg:max-w-5xl px-4 lg:px-8 pt-safe-min pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6">{children}</main>
       </div>
       <BottomNav />
       <TutorialOverlay {...tutorial} />

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 
 // Animated launch splash that continues from the native iOS launch screen.
 //
@@ -19,25 +20,43 @@ import { useEffect, useState } from 'react';
 const TOTAL_MS = 3200;
 const FADE_MS = 500;
 
+//
+// Native app only. The website / PWA has no splash (it has iOS
+// apple-touch-startup-image instead) — the 3.2s animation on every web page
+// load was a regression caught before merging `mobile` into `main`.
+//
+// Starts as 'gone' so the prerendered HTML and the first client render match
+// on both platforms (branching on Capacitor during render caused React #418
+// in BackgroundDecoration). On native the Capacitor SplashScreen still covers
+// the webview at this point, so switching to 'intro' after mount is not
+// visible; the native cover is hidden only once the intro has painted.
 export function AppSplash() {
-  const [stage, setStage] = useState<'intro' | 'fading' | 'gone'>('intro');
+  const [stage, setStage] = useState<'intro' | 'fading' | 'gone'>('gone');
 
   useEffect(() => {
-    // Kill the Capacitor SplashScreen plugin immediately so the ignite
-    // animation isn't hidden behind the static native cover. Safe on web —
-    // SplashScreen.hide() is a no-op when Capacitor isn't native.
-    (async () => {
-      try {
-        const { SplashScreen } = await import('@capacitor/splash-screen');
-        await SplashScreen.hide({ fadeOutDuration: 0 });
-      } catch {
-        // Plugin not available on web, or already hidden — ignore.
-      }
-    })();
+    if (!Capacitor.isNativePlatform()) return;
+    setStage('intro');
+
+    let raf = 0;
+    raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        // Two frames: the intro overlay is painted, so dropping the static
+        // native cover reveals the ignite animation, not the page beneath.
+        (async () => {
+          try {
+            const { SplashScreen } = await import('@capacitor/splash-screen');
+            await SplashScreen.hide({ fadeOutDuration: 0 });
+          } catch {
+            // Already hidden — ignore.
+          }
+        })();
+      });
+    });
 
     const fadeAt = window.setTimeout(() => setStage('fading'), TOTAL_MS - FADE_MS);
     const removeAt = window.setTimeout(() => setStage('gone'), TOTAL_MS);
     return () => {
+      cancelAnimationFrame(raf);
       window.clearTimeout(fadeAt);
       window.clearTimeout(removeAt);
     };

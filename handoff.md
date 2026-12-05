@@ -960,6 +960,28 @@ Ordered roughly by damage-per-effort of ignoring them.
     demo login for Apple's reviewer). Export compliance answer: "None of the
     algorithms mentioned above" (only iOS-provided HTTPS/passkeys).
 
+
+63. **CI installs with `--frozen-lockfile`; the Mac doesn't.** The Mac's
+    plain `pnpm install` silently rewrites a stale `pnpm-lock.yaml`, so iOS
+    builds work while the Docker images would fail. `mobile` carried a stale
+    lock (still had MLKit, missing `@capacitor/keyboard`) until the merge
+    check. **After any `package.json` change, run `pnpm install` on Windows
+    and commit the lockfile.** Check: `pnpm install --frozen-lockfile
+    --lockfile-only`.
+
+64. **The web Dockerfile must copy every workspace package web imports.**
+    `@macrotracker/healthkit` is imported statically by `lib/healthkit.ts`
+    (a no-op on web), so `packages/web/Dockerfile` copies its package.json in
+    `deps` and builds it in `development`/`build`. A new workspace package
+    needs the same three lines, or `main`'s image build breaks.
+
+65. **Native-only UI must not branch during render.** The static export
+    prerenders the web branch; deciding on `Capacitor.isNativePlatform()`
+    during render is a hydration mismatch (React #418). Default to the web
+    output and flip in `useEffect` — see `BackgroundDecoration` and
+    `AppSplash` (splash is native-only; starts `'gone'`, set to `'intro'`
+    after mount while the native SplashScreen still covers the webview,
+    `SplashScreen.hide()` after two animation frames).
 ---
 
 ## Recent work log (this session)
@@ -1146,7 +1168,9 @@ the Search tab because it routed to bare `/scan`; now routes to
 `/scan?tab=barcode&go=<ts>`. `/scan` only reads `?tab=` into initial state, so
 it's keyed on the query string (`KeyedScanPage`) and callers (shortcut +
 quick-action sheet) add a `go=` nonce to force a remount when `/scan` is
-already the current page. Retest on device.
+already the current page. **Confirmed on device 2026-12-05** — cold launch,
+warm resume from another page, already on /scan, and the sheet from /scan
+all open the camera.
 
 **Leftovers to clean up:**
 - `IOS_MIN = '17.0'` in ios-configure.mjs only existed for MLKit. Kept
@@ -1200,16 +1224,21 @@ Known outstanding user-facing items:
 ### iOS app
 
 M1. ~~Confirm `dbe3333` on device~~ — done 2026-12-05.
-M2. **Merge `mobile` into `main`** once the author is happy. Check the merge
-    doesn't break the web build: `NEXT_MOBILE` gates the static export, and
-    `BarcodeScanner.tsx` still has the html5-qrcode path for web.
+M2. **Merge `mobile` into `main`** — checks done 2026-12-05: both Docker
+    images build as CI builds them (after #63/#64 fixes), the web image
+    serves `/`, `/login`, `/scan`, `/sw.js`, `/manifest.json`; `/api/config`
+    is gone (404) and nothing referenced it. Web regressions fixed before
+    merge: launch splash now native-only (author's call), and dashboard top
+    padding is `pt-safe-min` = max(inset, 1.5rem) so desktop keeps its gap
+    while iOS keeps e95504b's tighter top. `main`'s only extra commit is a
+    README edit — merges clean. SW registration could not be tested in the
+    in-app browser pane (fails identically on `main`'s image).
 M3. ~~Remove the diagnostic logs, add `ITSAppUsesNonExemptEncryption`~~ —
     done 2026-12-05; ship it in Build 2.
-M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration). Confirm the
-    error is gone from the Xcode console on Build 2.
-M5. ~~Home-screen shortcut key~~ — verified against plugin source; test on
-    Build 2 (long-press icon → Scan Barcode, cold and warm).
-M6. ~~Torch button~~ — done 2026-12-05; test on Build 2.
+M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
+    gone from the Xcode console.
+M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
+M6. ~~Torch button~~ — confirmed on device 2026-12-05.
 M7. Remaining TestFlight builds: bump the Build number each time.
 
 ### Web / backend

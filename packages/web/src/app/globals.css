@@ -9,13 +9,6 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
-/* Safe-area inset on notched phones, but never less than 1.5rem — so desktop
- * browsers (inset 0) keep breathing room above the content, while iOS gets
- * just the inset (adding 1.5rem on top left ~86px of dead space, e95504b). */
-@utility pt-safe-min {
-  padding-top: max(env(safe-area-inset-top, 0px), 1.5rem);
-}
-
 @utility pt-safe-6 {
   padding-top: calc(env(safe-area-inset-top, 0px) + 1.5rem);
 }

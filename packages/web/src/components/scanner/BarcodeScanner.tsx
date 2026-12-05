@@ -7,6 +7,11 @@ import { Button } from '@/components/ui/Button';
 interface BarcodeScannerProps {
   onScan: (barcode: string) => void;
   onError?: (error: string) => void;
+  // When true, start the fullscreen camera immediately on mount rather than
+  // showing the idle "Start camera" tile. Used when the user arrives from
+  // the quick-action sheet (which routes to /scan?tab=barcode with intent
+  // to scan right now).
+  autoStart?: boolean;
 }
 
 // Full-screen barcode scanner UI modeled on the openNutrition reference the
@@ -18,7 +23,7 @@ interface BarcodeScannerProps {
 // scanner (Fig err=-12710) and the webview's getUserMedia works fine once
 // the user grants permission. No manual barcode entry fallback; if the
 // camera is blocked the user can switch tabs to Manual or AI Estimate.
-export function BarcodeScanner({ onScan, onError }: BarcodeScannerProps) {
+export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeScannerProps) {
   const html5QrCodeRef = useRef<any>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
@@ -122,6 +127,15 @@ export function BarcodeScanner({ onScan, onError }: BarcodeScannerProps) {
       void stopScanning();
     };
   }, []);
+
+  // Auto-open the camera when the user lands here from the quick-action
+  // sheet. We defer by a tick so the idle UI never flashes.
+  useEffect(() => {
+    if (autoStart) {
+      void startScanning();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart]);
 
   if (isScanning) {
     return (

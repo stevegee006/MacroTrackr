@@ -50,6 +50,11 @@ function ScanPageInner() {
       ? tabParam
       : 'search';
   const [method, setMethod] = useState<InputMethod>(initialMethod);
+  // The initial landing method — if the user was routed here with
+  // ?tab=barcode they expect the camera to pop open immediately. We only
+  // auto-start on the first mount: switching tabs via the row shouldn't
+  // auto-start the camera again.
+  const [autoStartCamera] = useState(initialMethod === 'barcode');
   const [scannedFood, setScannedFood] = useState<FoodItem | null>(null);
   const [added, setAdded] = useState(false);
 
@@ -118,7 +123,7 @@ function ScanPageInner() {
       )}
 
       {method === 'barcode' && !scannedFood && (
-        <BarcodeScanner onScan={handleScan} />
+        <BarcodeScanner onScan={handleScan} autoStart={autoStartCamera} />
       )}
 
       {method === 'label' && !scannedFood && (

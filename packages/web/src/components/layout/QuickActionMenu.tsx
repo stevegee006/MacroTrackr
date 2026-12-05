@@ -74,9 +74,16 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
   // subtree makes it "fixed" to the nav's box instead of the viewport —
   // which parks it below the visible area. Mounting into document.body
   // sidesteps that entirely.
+  //
+  // We ALSO give our outer container its own `translateZ(0)` + a very high
+  // z-index. iOS Safari promotes transformed elements to their own
+  // compositor layer, which can paint above non-transformed siblings
+  // regardless of z-index. The BottomNav is already a compositor layer,
+  // so our sheet needs to match or it loses the race.
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center"
+      className="fixed inset-0 z-[9999] flex items-end justify-center"
+      style={{ transform: 'translateZ(0)' }}
       aria-modal="true"
       role="dialog"
     >

@@ -18,6 +18,14 @@ export function BottomNav() {
   const centerIndex = Math.floor(navItems.length / 2);
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // Close the quick-action sheet whenever the route changes — covers the
+  // case where the user taps another nav Link (Log, Trends, etc) while
+  // the sheet is open. Without this the sheet stays docked on top of the
+  // new page.
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
   return (
     <>
       <nav

@@ -4,6 +4,7 @@ import { QueryProvider } from '@/providers/QueryProvider';
 import { ThemeProvider } from '@/providers/ThemeProvider';
 import { BackgroundDecoration } from '@/components/layout/BackgroundDecoration';
 import { AppSplash } from '@/components/layout/AppSplash';
+import { AppLifecycleHandler } from '@/components/layout/AppLifecycleHandler';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -62,7 +63,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <AppSplash />
         <ThemeProvider>
           <QueryProvider>
-            <AuthProvider>{children}</AuthProvider>
+            <AuthProvider>
+              <AppLifecycleHandler />
+              {children}
+            </AuthProvider>
           </QueryProvider>
         </ThemeProvider>
       </body>

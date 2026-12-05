@@ -20,6 +20,7 @@ const podfile = resolve(iosDir, 'Podfile');
 const infoPlist = resolve(iosDir, 'App', 'Info.plist');
 const pbxproj = resolve(iosDir, 'App.xcodeproj', 'project.pbxproj');
 const entitlements = resolve(iosDir, 'App', 'App.entitlements');
+const appDelegate = resolve(iosDir, 'App', 'AppDelegate.swift');
 
 const CAMERA_USAGE = 'MacroTrackr uses the camera to scan food barcodes.';
 const HEALTH_SHARE_USAGE =
@@ -99,6 +100,25 @@ const plistAdditions = [
   },
 ];
 
+// Home-screen quick actions. iOS shows these when the user long-presses the
+// app icon. The type string is read by AppDelegate.swift (patched below) to
+// know which action was tapped. The icon type picks from iOS's built-in
+// symbol set — CapturePhoto reads as a camera, which matches barcode scan.
+const SHORTCUT_ITEMS_XML = `	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.geehive.macrotrackr.scan</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Scan Barcode</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Quick food log</string>
+			<key>UIApplicationShortcutItemIconType</key>
+			<string>UIApplicationShortcutIconTypeCapturePhoto</string>
+		</dict>
+	</array>
+`;
+
 // Keys we want to ensure are NOT present. Earlier revisions of this script set
 // UIUserInterfaceStyle = Dark to force the whole app dark, but that global
 // appearance trait leaks into every native view controller the app presents —
@@ -134,6 +154,16 @@ if (existsSync(infoPlist)) {
       console.log(`  Info.plist: ${key} removed`);
       changed = true;
     }
+  }
+  // UIApplicationShortcutItems is an array, not a single key/value pair, so
+  // it gets its own insertion block rather than going through plistAdditions.
+  if (!plist.includes('<key>UIApplicationShortcutItems</key>')) {
+    plist = plist.replace(
+      /<\/dict>\s*<\/plist>\s*$/,
+      `${SHORTCUT_ITEMS_XML}</dict>\n</plist>\n`,
+    );
+    console.log(`  Info.plist: UIApplicationShortcutItems added`);
+    changed = true;
   }
   writeFileSync(infoPlist, plist);
 } else {
@@ -194,6 +224,62 @@ if (existsSync(iosDir)) {
       console.log(`  pbxproj: CODE_SIGN_ENTITLEMENTS set to ${entitlementPath}`);
       changed = true;
     }
+  }
+}
+
+// --- AppDelegate.swift: home-screen quick-action handler ---------------------
+// Capacitor's generated AppDelegate.swift has stub lifecycle methods. We add
+// handlers for home-screen quick actions, writing the selected action to a
+// UserDefaults key that @capacitor/preferences reads on the JS side (where
+// the facade navigates to /scan on resume). Handles both WARM resumes via
+// `performActionFor` and COLD launches where the shortcut arrives in
+// launchOptions.
+//
+// Patch is marked with a sentinel comment so re-runs don't duplicate it.
+const QUICK_ACTION_MARKER = '// MacroTrackrQuickActions';
+const QUICK_ACTION_SHORTCUT_TYPE = 'com.geehive.macrotrackr.scan';
+const QUICK_ACTION_HANDLER = `
+    ${QUICK_ACTION_MARKER}
+    // Warm resume: iOS was keeping the app in memory and the user picked
+    // our shortcut. Stash the request and let JS pick it up when App
+    // fires its 'appStateChange' active event.
+    func application(_ application: UIApplication,
+                     performActionFor shortcutItem: UIApplicationShortcutItem,
+                     completionHandler: @escaping (Bool) -> Void) {
+        if shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
+            UserDefaults.standard.set("scan", forKey: "pendingQuickAction")
+        }
+        completionHandler(true)
+    }
+`;
+
+if (existsSync(appDelegate)) {
+  let swift = readFileSync(appDelegate, 'utf8');
+  if (!swift.includes(QUICK_ACTION_MARKER)) {
+    // Inject the performActionFor method before the LAST closing brace in
+    // the file — that's the one closing the AppDelegate class.
+    const lastBrace = swift.lastIndexOf('}');
+    if (lastBrace !== -1) {
+      swift = swift.slice(0, lastBrace) + QUICK_ACTION_HANDLER + swift.slice(lastBrace);
+    }
+
+    // Also handle COLD launch via shortcut. The shortcut comes in via
+    // launchOptions[.shortcutItem] when the app wasn't already running.
+    // We patch didFinishLaunchingWithOptions by injecting a check at the
+    // top of its body, idempotently (the marker guards this).
+    swift = swift.replace(
+      /(func application\(_ application: UIApplication,\s*didFinishLaunchingWithOptions launchOptions: \[UIApplication\.LaunchOptionsKey: Any\]\?\)\s*->\s*Bool\s*\{)/,
+      `$1
+        // ${QUICK_ACTION_MARKER} cold-launch branch
+        if let shortcutItem = launchOptions?[.shortcutItem] as? UIApplicationShortcutItem,
+           shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
+            UserDefaults.standard.set("scan", forKey: "pendingQuickAction")
+        }`,
+    );
+
+    writeFileSync(appDelegate, swift);
+    console.log(`  AppDelegate.swift: quick-action handlers added`);
+    changed = true;
   }
 }
 

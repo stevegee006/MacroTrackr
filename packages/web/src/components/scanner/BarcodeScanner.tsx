@@ -39,6 +39,10 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
     if (nativeBusy) return;
     setNativeBusy(true);
     setPermissionDenied(false);
+    // Hide the HTML BottomNav while the native scanner is up. The native
+    // overlay UIWindow should cover it but on some iOS 26 devices the
+    // webview's composited layer still pokes through — belt-and-suspenders.
+    document.body.classList.add('scanner-active');
     try {
       const result = await scanBarcodeNative();
       if (result?.code) {
@@ -52,6 +56,7 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
         onError?.(msg || 'Scan failed');
       }
     } finally {
+      document.body.classList.remove('scanner-active');
       setNativeBusy(false);
     }
   }

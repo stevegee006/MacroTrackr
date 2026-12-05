@@ -84,36 +84,55 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
     };
   }, [open, onClose]);
 
-  // Swipe-down-to-dismiss. Track vertical drag from the top of the sheet;
-  // on release, if dragged more than the threshold (or swiped fast),
-  // close. Otherwise snap back. Only tracks downward drags.
+  // Swipe-down-to-dismiss, modeled on openNutrition's Sheet primitive:
+  //  - Drag only engages after 6px of movement (prevents accidental grabs)
+  //  - Dismiss when distance > 120px OR (velocity > 0.5 px/ms AND > 30px)
+  //  - Backdrop opacity follows drag linearly: max(0, 1 - y/400)
+  //  - Haptic feedback on dismiss confirmation
   const [dragY, setDragY] = useState(0);
   const dragStartY = useRef<number | null>(null);
   const dragStartT = useRef<number>(0);
+  const dragEngaged = useRef(false);
 
   function onTouchStart(e: React.TouchEvent) {
     dragStartY.current = e.touches[0].clientY;
     dragStartT.current = Date.now();
+    dragEngaged.current = false;
   }
   function onTouchMove(e: React.TouchEvent) {
     if (dragStartY.current === null) return;
     const dy = e.touches[0].clientY - dragStartY.current;
-    // Only track downward drag — upward feels wrong on a bottom sheet.
+    // Engage only after 6px of downward movement.
+    if (!dragEngaged.current && dy > 6) dragEngaged.current = true;
+    if (!dragEngaged.current) return;
     setDragY(Math.max(0, dy));
   }
   function onTouchEnd() {
     if (dragStartY.current === null) return;
     const dt = Date.now() - dragStartT.current;
-    const velocity = dragY / Math.max(dt, 1); // px per ms
-    const shouldClose = dragY > 100 || (velocity > 0.5 && dragY > 20);
+    const v = dragY / Math.max(dt, 1);
+    const shouldClose = dragY > 120 || (v > 0.5 && dragY > 30);
     dragStartY.current = null;
+    dragEngaged.current = false;
     if (shouldClose) {
+      // Haptic to confirm the dismiss. Fire-and-forget; silence errors.
+      (async () => {
+        try {
+          const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
+          await Haptics.impact({ style: ImpactStyle.Light });
+        } catch {}
+      })();
       onClose();
     }
     setDragY(0);
   }
 
   if (!rendered || !mounted) return null;
+
+  // Backdrop opacity follows the drag linearly (openNutrition formula).
+  const backdropOpacity = shown
+    ? Math.max(0, 1 - dragY / 400)
+    : 0;
 
   // Portal to body — this is critical. BottomNav uses `transform:
   // translateZ(0)` (to isolate the GPU layer and stop the splash wordmark
@@ -135,14 +154,15 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
       aria-modal="true"
       role="dialog"
     >
-      {/* Backdrop — fades with the sheet */}
+      {/* Backdrop — opacity tracks drag distance so letting go halfway
+          feels alive. transition kicks in only when not dragging. */}
       <button
         type="button"
         aria-label="Close quick actions"
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-250"
+        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
         style={{
-          opacity: shown ? 1 : 0,
-          transitionDuration: '250ms',
+          opacity: backdropOpacity,
+          transition: dragY > 0 ? 'none' : 'opacity 250ms ease-out',
         }}
         onClick={onClose}
       />

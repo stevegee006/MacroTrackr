@@ -222,9 +222,14 @@ payload `{ sub, email, isAdmin }`. `fastify.authenticate` verifies.
 
 **Refresh tokens are NOT JWTs.** `auth.service.ts` mints random hex bytes,
 SHA-256 hashes them, and stores `refresh:<sha256> → userId` in Redis with a
-**7-day** TTL (**30 days** with `rememberMe`). Refresh **rotates**: the old
-key is deleted and a new pair issued. Logout deletes the key. Passwords are
-bcrypt.
+**7-day** TTL (**30 days** with `rememberMe`, stored in the value as
+`userId:remember` and kept on rotation). Refresh **rotates**: a new pair is
+issued and the old key gets a 30 s grace (`EXPIRE … LT`) instead of being
+deleted, so racing refreshes don't sign the user out. Logout deletes the key.
+Passwords are bcrypt. The web client refreshes single-flight
+(`refreshSession()`) and forgets tokens only on 401/403; network errors and
+5xx keep the session and the dashboard shows "Can't reach the server" with
+Try again.
 
 **Passkeys / WebAuthn** — `@simplewebauthn/server`,
 `services/passkey.service.ts`. Registration passes `excludeCredentials`. The
@@ -239,6 +244,16 @@ MacroTrackr and vice-versa. See sharp edge #4. **Every passkey registered
 before that commit is dead** and must be re-registered — there is no
 migration for this, just a user-facing "your passkey no longer works, log in
 with password and add a new one" flow.
+
+**No passkeys in the iOS app** (decided 2026-12-05). One App Store build
+serves every self-hosted server, and a web view only allows passkeys for
+domains in the app's Associated Domains, so the app has none of those.
+`lib/passkeys.ts` `passkeysSupported()` hides the passkey button (login is
+passkey-first on the web) and Profile's passkey card in the app; sign-in is
+email + password with `autocomplete` hints, so Apple Passwords and 1Password
+fill it after the user searches once (no automatic suggestion without a
+linked domain). Don't add Associated Domains or bake a domain or Team ID
+into the repo.
 
 ### AI
 
@@ -473,7 +488,7 @@ are not built yet.
   today's measurement; the profile weight follows the latest weigh-in (a
   back-dated entry no longer overwrites it). Body follows the range picker;
   "Current weight" is the latest record of all time.
-- **Apple Health body data (needs Build 8):** native
+- **Apple Health body data (shipped in Build 8):** native
   `getBodyMeasurements({ days })` reads weight, body fat % and lean mass,
   one record per day (the day's latest reading); the permission request now
   includes those types (iOS asks once more). `useHealthBodySync` imports on
@@ -1416,8 +1431,9 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time. Build 7
-    uploaded 2026-12-05; the next upload is Build 8.
+M7. Remaining TestFlight builds: bump the Build number each time. Build 8
+    uploaded 2026-12-05 (Phase 3, sign-out fix, Track footer, password
+    AutoFill); the next upload is Build 9.
 
 ### Web / backend
 

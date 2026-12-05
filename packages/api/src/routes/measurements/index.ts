@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { createBodyMeasurementSchema, measurementQuerySchema, measurementRangeSchema } from '@macrotracker/shared';
+import { createBodyMeasurementSchema, importBodyMeasurementsSchema, measurementQuerySchema, measurementRangeSchema } from '@macrotracker/shared';
 import * as measurementService from '../../services/measurement.service.js';
 
 export default async function measurementRoutes(fastify: FastifyInstance) {
@@ -9,6 +9,12 @@ export default async function measurementRoutes(fastify: FastifyInstance) {
     const body = createBodyMeasurementSchema.parse(request.body);
     const entry = await measurementService.createMeasurement(fastify, request.user.sub, body);
     reply.code(201).send({ data: entry });
+  });
+
+  // Body data from Apple Health; fills empty fields only.
+  fastify.post('/measurements/import', async (request) => {
+    const { records } = importBodyMeasurementsSchema.parse(request.body);
+    return { data: await measurementService.importMeasurements(fastify, request.user.sub, records) };
   });
 
   fastify.get('/measurements', async (request) => {

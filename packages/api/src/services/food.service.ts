@@ -8,6 +8,7 @@ import { aiVisionCompletion, aiChatCompletion } from './ai-provider.service.js';
 import { NotFoundError, AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { mapFoodItemRow } from '../utils/map-food-row.js';
+import { findExactFood } from './food-dedupe.service.js';
 
 export async function getFoodByBarcode(fastify: FastifyInstance, barcode: string) {
   // Check local cache first
@@ -114,12 +115,44 @@ export async function getFoodById(fastify: FastifyInstance, id: string) {
   return item;
 }
 
+type NewFood = Parameters<FastifyInstance['prisma']['foodItem']['create']>[0]['data'] & {
+  name: string;
+  servingSizeG: number;
+  caloriesPer100g: number;
+  proteinPer100g: number;
+  carbsPer100g: number;
+  fatPer100g: number;
+};
+
+/**
+ * Create a food unless an identical one (name, brand, serving and every
+ * nutrient) already exists in the shared table, in which case reuse it.
+ * Foods with a barcode are matched by barcode elsewhere.
+ */
+async function createUnlessExact(fastify: FastifyInstance, data: NewFood) {
+  if (!data.barcode) {
+    const existing = await findExactFood(fastify, {
+      name: data.name,
+      brand: data.brand ?? null,
+      servingSizeG: data.servingSizeG,
+      servingUnit: data.servingUnit ?? 'g',
+      caloriesPer100g: data.caloriesPer100g,
+      proteinPer100g: data.proteinPer100g,
+      carbsPer100g: data.carbsPer100g,
+      fatPer100g: data.fatPer100g,
+      fiberPer100g: data.fiberPer100g ?? null,
+      sugarPer100g: data.sugarPer100g ?? null,
+      sodiumPer100g: data.sodiumPer100g ?? null,
+    });
+    if (existing) return existing;
+  }
+  return fastify.prisma.foodItem.create({ data });
+}
+
 export async function createFoodItem(fastify: FastifyInstance, data: CreateFoodItemInput) {
-  return fastify.prisma.foodItem.create({
-    data: {
-      ...data,
-      source: 'MANUAL',
-    },
+  return createUnlessExact(fastify, {
+    ...data,
+    source: 'MANUAL',
   });
 }
 
@@ -193,20 +226,18 @@ export async function extractNutritionFromLabel(
   }
 
   // Create FoodItem in DB
-  return fastify.prisma.foodItem.create({
-    data: {
-      name: parsed.data.name,
-      brand: parsed.data.brand ?? null,
-      servingSizeG: parsed.data.servingSizeG,
-      caloriesPer100g: parsed.data.caloriesPer100g,
-      proteinPer100g: parsed.data.proteinPer100g,
-      carbsPer100g: parsed.data.carbsPer100g,
-      fatPer100g: parsed.data.fatPer100g,
-      fiberPer100g: parsed.data.fiberPer100g ?? null,
-      sugarPer100g: parsed.data.sugarPer100g ?? null,
-      sodiumPer100g: parsed.data.sodiumPer100g ?? null,
-      source: 'LABEL_SCAN',
-    },
+  return createUnlessExact(fastify, {
+    name: parsed.data.name,
+    brand: parsed.data.brand ?? null,
+    servingSizeG: parsed.data.servingSizeG,
+    caloriesPer100g: parsed.data.caloriesPer100g,
+    proteinPer100g: parsed.data.proteinPer100g,
+    carbsPer100g: parsed.data.carbsPer100g,
+    fatPer100g: parsed.data.fatPer100g,
+    fiberPer100g: parsed.data.fiberPer100g ?? null,
+    sugarPer100g: parsed.data.sugarPer100g ?? null,
+    sodiumPer100g: parsed.data.sodiumPer100g ?? null,
+    source: 'LABEL_SCAN',
   });
 }
 
@@ -327,20 +358,18 @@ export async function estimateFoodMacros(
     throw new AppError(502, 'AI_PARSE_ERROR', 'Failed to estimate nutrition data. Please try again with a more specific description.');
   }
 
-  return fastify.prisma.foodItem.create({
-    data: {
-      name: parsed.data.name,
-      brand: null,
-      servingSizeG: weightG,
-      caloriesPer100g: parsed.data.caloriesPer100g,
-      proteinPer100g: parsed.data.proteinPer100g,
-      carbsPer100g: parsed.data.carbsPer100g,
-      fatPer100g: parsed.data.fatPer100g,
-      fiberPer100g: parsed.data.fiberPer100g ?? null,
-      sugarPer100g: parsed.data.sugarPer100g ?? null,
-      sodiumPer100g: parsed.data.sodiumPer100g ?? null,
-      source: 'AI_ESTIMATE',
-    },
+  return createUnlessExact(fastify, {
+    name: parsed.data.name,
+    brand: null,
+    servingSizeG: weightG,
+    caloriesPer100g: parsed.data.caloriesPer100g,
+    proteinPer100g: parsed.data.proteinPer100g,
+    carbsPer100g: parsed.data.carbsPer100g,
+    fatPer100g: parsed.data.fatPer100g,
+    fiberPer100g: parsed.data.fiberPer100g ?? null,
+    sugarPer100g: parsed.data.sugarPer100g ?? null,
+    sodiumPer100g: parsed.data.sodiumPer100g ?? null,
+    source: 'AI_ESTIMATE',
   });
 }
 

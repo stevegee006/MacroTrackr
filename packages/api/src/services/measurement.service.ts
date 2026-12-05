@@ -47,13 +47,9 @@ export async function createMeasurement(
     },
   });
 
-  // Auto-sync weight to user profile if provided
-  if (data.weightKg) {
-    await fastify.prisma.userProfile.updateMany({
-      where: { userId },
-      data: { weightKg: data.weightKg },
-    });
-  }
+  // Profile weight follows the latest weigh-in (a back-dated entry doesn't
+  // replace a newer one).
+  if (data.weightKg) await syncProfileWeight(fastify, userId);
 
   return entry;
 }
@@ -104,4 +100,83 @@ export async function deleteMeasurement(
   if (!entry) throw new NotFoundError('Measurement');
   if (entry.userId !== userId) throw new ForbiddenError('Not your measurement');
   await fastify.prisma.bodyMeasurement.delete({ where: { id } });
+}
+
+type BodyFields = { weightKg?: number | null; bodyFatPct?: number | null; leanMassKg?: number | null };
+
+/** Keep the profile's weight in step with the latest weighed measurement. */
+async function syncProfileWeight(fastify: FastifyInstance, userId: string) {
+  const latest = await fastify.prisma.bodyMeasurement.findFirst({
+    where: { userId, weightKg: { not: null } },
+    orderBy: [{ measuredAt: 'desc' }, { createdAt: 'desc' }],
+  });
+  if (latest?.weightKg) {
+    await fastify.prisma.userProfile.updateMany({ where: { userId }, data: { weightKg: latest.weightKg } });
+  }
+}
+
+/**
+ * Fill the body fields of the measurement for `date` (YYYY-MM-DD), creating
+ * one if the day has none. With `overwrite` false only empty fields are
+ * filled, so a value the user entered is never replaced. Returns whether
+ * anything changed.
+ */
+async function fillDay(
+  fastify: FastifyInstance,
+  userId: string,
+  date: string,
+  values: BodyFields,
+  overwrite: boolean,
+): Promise<'created' | 'updated' | 'unchanged'> {
+  const measuredAt = new Date(date + 'T00:00:00Z');
+  const existing = await fastify.prisma.bodyMeasurement.findFirst({
+    where: { userId, measuredAt },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!existing) {
+    await fastify.prisma.bodyMeasurement.create({
+      data: {
+        userId,
+        measuredAt,
+        weightKg: values.weightKg ?? null,
+        bodyFatPct: values.bodyFatPct ?? null,
+        leanMassKg: values.leanMassKg ?? null,
+      },
+    });
+    return 'created';
+  }
+  const update: BodyFields = {};
+  for (const key of ['weightKg', 'bodyFatPct', 'leanMassKg'] as const) {
+    const v = values[key];
+    if (v == null) continue;
+    if (overwrite ? existing[key] !== v : existing[key] == null) update[key] = v;
+  }
+  if (Object.keys(update).length === 0) return 'unchanged';
+  await fastify.prisma.bodyMeasurement.update({ where: { id: existing.id }, data: update });
+  return 'updated';
+}
+
+/**
+ * Import body data read from Apple Health (one record per day). Only empty
+ * fields are filled; the profile weight follows the latest measurement.
+ */
+export async function importMeasurements(
+  fastify: FastifyInstance,
+  userId: string,
+  records: ({ date: string } & BodyFields)[],
+) {
+  let created = 0;
+  let updated = 0;
+  for (const r of records) {
+    const result = await fillDay(fastify, userId, r.date, r, false);
+    if (result === 'created') created++;
+    else if (result === 'updated') updated++;
+  }
+  if (created || updated) await syncProfileWeight(fastify, userId);
+  return { created, updated };
+}
+
+/** Saving weight on the Profile records it as today's measurement. */
+export async function recordProfileWeight(fastify: FastifyInstance, userId: string, date: string, weightKg: number) {
+  await fillDay(fastify, userId, date, { weightKg }, true);
 }

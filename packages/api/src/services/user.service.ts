@@ -1,3 +1,5 @@
+import { recordProfileWeight } from './measurement.service.js';
+import { userToday } from './daily-target.service.js';
 import type { FastifyInstance } from 'fastify';
 import type { UpdateProfileInput, UpdateSettingsInput } from '@macrotracker/shared';
 import { NotFoundError, ValidationError } from '../utils/errors.js';
@@ -80,11 +82,19 @@ export async function updateProfile(
     }
   }
 
-  return fastify.prisma.userProfile.upsert({
+  const before = await fastify.prisma.userProfile.findUnique({ where: { userId }, select: { weightKg: true } });
+  const profile = await fastify.prisma.userProfile.upsert({
     where: { userId },
     update: writeData,
     create: { userId, ...writeData },
   });
+
+  // A changed weight is also recorded as today's measurement, so Trends >
+  // Body shows it.
+  if (data.weightKg != null && data.weightKg !== before?.weightKg) {
+    await recordProfileWeight(fastify, userId, await userToday(fastify, userId), data.weightKg);
+  }
+  return profile;
 }
 
 export async function getSettings(fastify: FastifyInstance, userId: string) {

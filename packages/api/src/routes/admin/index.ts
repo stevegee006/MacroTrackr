@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { createSsoProviderSchema, updateSsoProviderSchema, adminCreateUserSchema, appSettingsSchema, updateFoodItemSchema, adminListQuerySchema, ingestParseSchema, ingestImportSchema } from '@macrotracker/shared';
+import { createSsoProviderSchema, updateSsoProviderSchema, adminCreateUserSchema, appSettingsSchema, updateFoodItemSchema, adminListQuerySchema, ingestParseSchema, ingestImportSchema, mergeDuplicatesSchema } from '@macrotracker/shared';
 import * as adminService from '../../services/admin.service.js';
 import * as ssoService from '../../services/sso.service.js';
 import * as appConfigService from '../../services/app-config.service.js';
 import * as foodIngestService from '../../services/food-ingest.service.js';
+import * as foodDedupeService from '../../services/food-dedupe.service.js';
 import { ForbiddenError } from '../../utils/errors.js';
 
 export default async function adminRoutes(fastify: FastifyInstance) {
@@ -60,6 +61,16 @@ export default async function adminRoutes(fastify: FastifyInstance) {
   fastify.get('/admin/food-items', async (request) => {
     const { page, limit, q } = adminListQuerySchema.parse(request.query);
     return adminService.listFoodItems(fastify, page, limit, q);
+  });
+
+  // Duplicate checker: GET is a dry run; POST merges the given groups.
+  fastify.get('/admin/food-items/duplicates', async () => {
+    return { data: await foodDedupeService.findDuplicates(fastify) };
+  });
+
+  fastify.post('/admin/food-items/duplicates/merge', async (request) => {
+    const body = mergeDuplicatesSchema.parse(request.body);
+    return { data: await foodDedupeService.mergeDuplicates(fastify, body) };
   });
 
   fastify.patch('/admin/food-items/:id', async (request) => {

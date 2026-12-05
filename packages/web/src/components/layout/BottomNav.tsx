@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { navItems } from './nav-items';
 
@@ -68,11 +68,13 @@ export function BottomNav() {
 // medium haptic when the long-press commits so the user knows it
 // registered.
 //
-// We swap pointer events (onPointerDown/Up/Cancel/Leave) over
-// touch/click events because they handle mouse + touch + stylus
-// uniformly and give us pointer capture semantics we need for
-// "finger slid off while holding" cancellation. href prop kept so
-// screen readers can still perceive it as a link destination.
+// Uses native touch events via addEventListener rather than React's
+// synthetic PointerEvent handlers. WKWebView on iOS has a long history
+// of eating or reordering synthetic pointer events, especially inside
+// React 19 Strict hydration — switching to vanilla touchstart/touchend
+// with { passive: false } makes the gesture reliable. We also keep a
+// click handler as fallback for desktop / web browsers where no touch
+// events fire.
 function CenterButton({
   href,
   isActive,
@@ -86,55 +88,114 @@ function CenterButton({
   onTap: () => void;
   onLongPress: () => void;
 }) {
+  const btnRef = useRef<HTMLButtonElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firedRef = useRef(false);
+  const touchActiveRef = useRef(false);
 
-  const clearTimer = () => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  };
+  // Latest callbacks in a ref so the event listeners see them without
+  // being torn down and reattached on every render.
+  const onTapRef = useRef(onTap);
+  const onLongPressRef = useRef(onLongPress);
+  useEffect(() => {
+    onTapRef.current = onTap;
+    onLongPressRef.current = onLongPress;
+  }, [onTap, onLongPress]);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    firedRef.current = false;
-    // capture so pointer-up/cancel fires on us even if the finger drifts
-    e.currentTarget.setPointerCapture(e.pointerId);
-    timerRef.current = setTimeout(async () => {
-      firedRef.current = true;
-      timerRef.current = null;
-      // Fire-and-forget haptic; ignore if plugin isn't available (web).
-      try {
-        const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
-        void Haptics.impact({ style: ImpactStyle.Medium });
-      } catch {}
-      onLongPress();
-    }, LONG_PRESS_MS);
-  };
+  useEffect(() => {
+    const el = btnRef.current;
+    if (!el) return;
 
-  const handlePointerUp = () => {
-    const wasLongPress = firedRef.current;
-    clearTimer();
-    if (!wasLongPress) onTap();
-  };
+    const clearTimer = () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
 
-  const handlePointerCancel = () => {
-    clearTimer();
-    firedRef.current = false;
-  };
+    const startHold = (e: Event) => {
+      // Prevent the default so iOS doesn't initiate its own gesture
+      // (like scroll bounce or the home-indicator swipe-up conflict).
+      // Requires the listener to be attached with { passive: false }.
+      e.preventDefault();
+      firedRef.current = false;
+      touchActiveRef.current = true;
+      clearTimer();
+      timerRef.current = setTimeout(() => {
+        if (!touchActiveRef.current) return;
+        firedRef.current = true;
+        timerRef.current = null;
+        // Fire-and-forget haptic; swallow any plugin or engine errors
+        // so a failed haptic never blocks the navigation.
+        (async () => {
+          try {
+            const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
+            await Haptics.impact({ style: ImpactStyle.Medium });
+          } catch {}
+        })();
+        onLongPressRef.current();
+      }, LONG_PRESS_MS);
+    };
+
+    const endHold = () => {
+      const wasLongPress = firedRef.current;
+      const wasActive = touchActiveRef.current;
+      touchActiveRef.current = false;
+      clearTimer();
+      if (wasActive && !wasLongPress) onTapRef.current();
+    };
+
+    const cancelHold = () => {
+      touchActiveRef.current = false;
+      firedRef.current = false;
+      clearTimer();
+    };
+
+    // Native touch listeners — attach with passive:false so preventDefault
+    // on touchstart actually blocks iOS's default gesture handling.
+    el.addEventListener('touchstart', startHold, { passive: false });
+    el.addEventListener('touchend', endHold, { passive: false });
+    el.addEventListener('touchcancel', cancelHold);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Desktop fallback. On a touch device these never fire because iOS
+    // only synthesizes mouse events if the page lets touch "fall through"
+    // — our preventDefault on touchstart blocks that, so there's no
+    // double-fire on phone.
+    const onMouseDown = () => startHold(new Event('mousedown'));
+    const onMouseUp = () => endHold();
+    const onMouseLeave = () => cancelHold();
+    el.addEventListener('mousedown', onMouseDown);
+    el.addEventListener('mouseup', onMouseUp);
+    el.addEventListener('mouseleave', onMouseLeave);
+
+    return () => {
+      el.removeEventListener('touchstart', startHold);
+      el.removeEventListener('touchend', endHold);
+      el.removeEventListener('touchcancel', cancelHold);
+      el.removeEventListener('mousedown', onMouseDown);
+      el.removeEventListener('mouseup', onMouseUp);
+      el.removeEventListener('mouseleave', onMouseLeave);
+      clearTimer();
+    };
+  }, []);
 
   return (
     <button
+      ref={btnRef}
       type="button"
       aria-label="Home (hold to scan barcode)"
       data-href={href}
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerCancel}
-      // Disable iOS's default context menu on long-press so our handler
-      // owns the hold gesture outright.
-      onContextMenu={(e) => e.preventDefault()}
-      style={{ touchAction: 'manipulation', WebkitTouchCallout: 'none' }}
+      // Hard-disable every iOS touch gesture iOS might try to kick in on
+      // a hold: text selection, callout menu, drag, zoom. touch-action
+      // 'none' also stops iOS from waiting for a double-tap to decide
+      // what gesture this is, which otherwise delays our touchstart.
+      style={{
+        touchAction: 'none',
+        WebkitTouchCallout: 'none',
+        WebkitUserSelect: 'none',
+        userSelect: 'none',
+      }}
       className={cn(
         'w-12 h-12 rounded-full flex items-center justify-center shadow-lg transition-transform active:scale-95',
         isActive

@@ -4,46 +4,113 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ScanBarcode, X, Flashlight, FlashlightOff } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import {
+  isNativeScannerAvailable,
+  scanBarcodeNative,
+} from '@/lib/native-barcode';
 
 interface BarcodeScannerProps {
   onScan: (barcode: string) => void;
   onError?: (error: string) => void;
-  // When true, start the fullscreen camera immediately on mount rather than
-  // showing the idle "Start camera" tile. Used when the user arrives from
-  // the quick-action sheet (which routes to /scan?tab=barcode with intent
-  // to scan right now).
+  // When true, start the scanner immediately on mount. Used when the user
+  // arrives from the quick-action sheet with intent to scan right now.
   autoStart?: boolean;
 }
 
-// Full-screen barcode scanner UI modeled on the openNutrition reference the
-// user sent: dark background, camera preview filling the viewport, a
-// centered rounded-rect viewfinder reticle, close X top-left and a torch
-// toggle at the bottom. Idle state is a tile with a "Start camera" button.
+// Barcode scanner tile. On a Capacitor-native build the native plugin
+// (MacroTrackerBarcodeScannerPlugin.swift) takes over: it presents a
+// fullscreen UIViewController with AVFoundation, so the camera actually
+// fills the screen and the reticle sits over a live preview — not an
+// html5-qrcode letterboxed video clipped inside the WKWebView.
 //
-// We only use the html5-qrcode web path — iOS 26 broke MLKit's native
-// scanner (Fig err=-12710) and the webview's getUserMedia works fine once
-// the user grants permission. No manual barcode entry fallback; if the
-// camera is blocked the user can switch tabs to Manual or AI Estimate.
+// On web (desktop browsers, Next dev) the native plugin isn't registered,
+// and we fall back to html5-qrcode in a portaled overlay.
 export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeScannerProps) {
+  const useNative = isNativeScannerAvailable();
+
+  // --- Native path ----------------------------------------------------------
+  // Just call the plugin. The native UI owns the screen; we only render the
+  // idle tile here (for the "Start camera" button) and a transient message
+  // while the modal is up.
+  const [nativeBusy, setNativeBusy] = useState(false);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+
+  async function startNative() {
+    if (nativeBusy) return;
+    setNativeBusy(true);
+    setPermissionDenied(false);
+    try {
+      const result = await scanBarcodeNative();
+      if (result?.code) {
+        onScan(result.code);
+      }
+    } catch (e: any) {
+      const msg = String(e?.message ?? e ?? '');
+      if (/permission/i.test(msg)) {
+        setPermissionDenied(true);
+      } else {
+        onError?.(msg || 'Scan failed');
+      }
+    } finally {
+      setNativeBusy(false);
+    }
+  }
+
+  // Auto-open on mount when the user arrived from the quick-action sheet.
+  // Fires once; the `autoStart` prop is derived from the initial query
+  // param and doesn't change.
+  useEffect(() => {
+    if (useNative && autoStart) {
+      void startNative();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart, useNative]);
+
+  if (useNative) {
+    return (
+      <div className="space-y-3">
+        <div className="rounded-2xl bg-gray-50 dark:bg-gray-800 p-6">
+          <div className="flex flex-col items-center gap-4 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 shadow-lg">
+              <ScanBarcode className="h-7 w-7 text-white" />
+            </div>
+            <Button onClick={() => void startNative()} className="min-w-[160px]" disabled={nativeBusy}>
+              {nativeBusy ? 'Scanning…' : 'Start camera'}
+            </Button>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Point the camera at a product barcode.
+            </p>
+          </div>
+        </div>
+
+        {permissionDenied && (
+          <p className="text-sm text-red-600 dark:text-red-400">
+            Camera access was denied. Enable camera permission in Settings → MacroTrackr, then try again.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return <WebBarcodeScanner onScan={onScan} onError={onError} autoStart={autoStart} />;
+}
+
+// --- Web fallback -----------------------------------------------------------
+// html5-qrcode + getUserMedia for desktop browsers and Next dev. Portaled
+// to body so the fullscreen overlay escapes the dashboard layout's
+// containing block.
+function WebBarcodeScanner({ onScan, onError, autoStart = false }: BarcodeScannerProps) {
   const html5QrCodeRef = useRef<any>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
-  // Portal mount — only enable after mount so SSR/static-export doesn't trip
-  // on document. Needed because the /scan page lives inside the dashboard
-  // layout's `<main class="max-w-lg px-4 pb-...">` wrapper whose parents
-  // form a non-viewport containing block for `position: fixed`. Without a
-  // portal the "fullscreen" overlay gets clipped to that wrapper.
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
   async function startScanning() {
     setPermissionDenied(false);
     setIsScanning(true);
-
-    // Wait a tick so the #barcode-scanner element is in the DOM before
-    // html5-qrcode tries to attach to it.
     await new Promise((r) => setTimeout(r, 0));
 
     try {
@@ -62,24 +129,14 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
 
       await scanner.start(
         { facingMode: 'environment' },
-        {
-          fps: 10,
-          // Reticle is purely visual; html5-qrcode's qrbox scales its own
-          // sampling window to match. Match the visible reticle's aspect.
-          qrbox: { width: 280, height: 180 },
-        },
+        { fps: 10, qrbox: { width: 280, height: 180 } },
         (decodedText) => {
           onScan(decodedText);
           void stopScanning();
         },
-        () => {
-          // Per-frame scan miss — ignore, this fires constantly.
-        },
+        () => {},
       );
 
-      // Probe for torch capability on the resolved track. Not all cameras
-      // support torch (front cameras, desktops), so we hide the button if
-      // the capability isn't exposed.
       try {
         const caps = (scanner as any).getRunningTrackCameraCapabilities?.();
         setTorchSupported(Boolean(caps?.torchFeature?.()?.isSupported?.()));
@@ -102,9 +159,7 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
       try {
         await html5QrCodeRef.current.stop();
         html5QrCodeRef.current.clear();
-      } catch {
-        // Scanner may already be stopped — ignore.
-      }
+      } catch {}
       html5QrCodeRef.current = null;
     }
     setIsScanning(false);
@@ -123,21 +178,13 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
         await torch.apply(next);
         setTorchOn(next);
       }
-    } catch {
-      // Device said no — leave the state alone.
-    }
+    } catch {}
   }
 
-  // Tear down on unmount so switching tabs or leaving the page releases
-  // the camera stream. Without this the green camera dot stays on.
   useEffect(() => {
-    return () => {
-      void stopScanning();
-    };
+    return () => { void stopScanning(); };
   }, []);
 
-  // Auto-open the camera when the user lands here from the quick-action
-  // sheet. We defer by a tick so the idle UI never flashes.
   useEffect(() => {
     if (autoStart) {
       void startScanning();
@@ -147,13 +194,7 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
 
   if (isScanning && mounted) {
     return createPortal(
-      <div
-        className="fixed inset-0 z-[9998] bg-black"
-        style={{ transform: 'translateZ(0)' }}
-      >
-        {/* html5-qrcode injects a <video> here with its own inline styles
-            (width:100%, height:auto) which letterboxes on phone screens.
-            Force it to cover the full overlay with object-fit:cover. */}
+      <div className="fixed inset-0 z-[9998] bg-black" style={{ transform: 'translateZ(0)' }}>
         <style>{`
           #barcode-scanner { position: absolute; inset: 0; overflow: hidden; }
           #barcode-scanner, #barcode-scanner > * {
@@ -167,15 +208,9 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
           }
         `}</style>
         <div id="barcode-scanner" />
-
-        {/* Rectangular reticle overlay — pure visual guide. Pointer-events
-            off so taps fall through to any underlying video controls. */}
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="h-[180px] w-[280px] rounded-2xl border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]" />
         </div>
-
-        {/* Close button — top-left, with a safe-area inset so it clears
-            the Dynamic Island on newer iPhones. */}
         <button
           type="button"
           aria-label="Close scanner"
@@ -185,8 +220,6 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
         >
           <X className="h-5 w-5" />
         </button>
-
-        {/* Torch toggle — bottom-center, only if the device supports it. */}
         {torchSupported && (
           <button
             type="button"
@@ -203,7 +236,6 @@ export function BarcodeScanner({ onScan, onError, autoStart = false }: BarcodeSc
     );
   }
 
-  // Idle state — the user taps Start Camera to open the fullscreen scanner.
   return (
     <div className="space-y-3">
       <div className="rounded-2xl bg-gray-50 dark:bg-gray-800 p-6">

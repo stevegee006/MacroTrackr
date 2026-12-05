@@ -22,6 +22,7 @@ const pbxproj = resolve(iosDir, 'App.xcodeproj', 'project.pbxproj');
 const entitlements = resolve(iosDir, 'App', 'App.entitlements');
 const appDelegate = resolve(iosDir, 'App', 'AppDelegate.swift');
 const sceneDelegate = resolve(iosDir, 'App', 'SceneDelegate.swift');
+const scannerPlugin = resolve(iosDir, 'App', 'MacroTrackerBarcodeScannerPlugin.swift');
 
 const CAMERA_USAGE = 'MacroTrackr uses the camera to scan food barcodes.';
 const HEALTH_SHARE_USAGE =
@@ -338,6 +339,271 @@ if (!existsSync(sceneDelegate)) {
     writeFileSync(sceneDelegate, SCENE_DELEGATE_TEMPLATE);
     console.log(`  SceneDelegate.swift: rewritten from template (quick-action handlers in place)`);
     changed = true;
+  }
+}
+
+// --- Native barcode scanner plugin ------------------------------------------
+// Ports openNutrition's OnScanPlugin pattern: a Capacitor plugin written in
+// pure Swift using AVFoundation. Presents a fullscreen UIViewController with
+// a camera preview and reticle, reads EAN/UPC codes via
+// AVCaptureMetadataOutput, and resolves back to JS. No third-party pods, no
+// MLKit (which was broken on iOS 26 with the Fig err=-12710 issue).
+//
+// The file is written on every cap:sync so edits here flow through, but
+// adding it to the Xcode target's Compile Sources is a ONE-TIME manual step
+// the first time around — pbxproj editing by hand is fragile and would
+// break on a Capacitor project regeneration. The instructions after the
+// write tell the user what to do.
+const BARCODE_PLUGIN_SOURCE = `import AVFoundation
+import Capacitor
+import UIKit
+
+// MacroTracker native barcode scanner. Ported from openNutrition's
+// OnScanPlugin — pure AVFoundation, no MLKit, no third-party pods. Exposed
+// to JS as the Capacitor plugin "NativeBarcodeScanner" with methods:
+//
+//   scan({ formats?: string[] }) ->
+//       { barcodes: [{ rawValue, displayValue, format }] }
+//   isSupported() -> { supported: bool }
+//
+// Cancellation rejects with "scan canceled" — JS matches /cancel/i to treat
+// that as a no-op rather than an error popup.
+@objc(MacroTrackerBarcodeScannerPlugin)
+public class MacroTrackerBarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "MacroTrackerBarcodeScannerPlugin"
+    public let jsName = "NativeBarcodeScanner"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "isSupported", returnType: CAPPluginReturnPromise),
+    ]
+
+    static let foodFormats = ["EAN_13", "EAN_8", "UPC_A", "UPC_E"]
+
+    @objc func isSupported(_ call: CAPPluginCall) {
+        call.resolve(["supported": AVCaptureDevice.default(for: .video) != nil])
+    }
+
+    @objc func scan(_ call: CAPPluginCall) {
+        let asked = (call.getArray("formats") as? [String] ?? [])
+            .filter { Self.foodFormats.contains($0) }
+        let formats = Set(asked.isEmpty ? Self.foodFormats : asked)
+        let open = {
+            DispatchQueue.main.async {
+                guard let host = self.bridge?.viewController else {
+                    call.reject("camera not available")
+                    return
+                }
+                let screen = MacroTrackerScanViewController(formats: formats) { value, format, error in
+                    if let value = value {
+                        call.resolve([
+                            "barcodes": [[
+                                "rawValue": value,
+                                "displayValue": value,
+                                "format": format ?? "UNKNOWN",
+                            ]],
+                        ])
+                    } else {
+                        call.reject(error ?? "scan canceled")
+                    }
+                }
+                screen.modalPresentationStyle = .fullScreen
+                host.present(screen, animated: true)
+            }
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            open()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { granted in
+                if granted { open() } else { call.reject("camera permission denied") }
+            }
+        default:
+            call.reject("camera permission denied")
+        }
+    }
+}
+
+final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    private let formats: Set<String>
+    private var answer: ((String?, String?, String?) -> Void)?
+    private let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "macrotracker.scan")
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private let aim = CAShapeLayer()
+    private let shade = CAShapeLayer()
+    private var failure: String?
+
+    init(formats: Set<String>, answer: @escaping (String?, String?, String?) -> Void) {
+        self.formats = formats
+        self.answer = answer
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    override var prefersStatusBarHidden: Bool { false }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+
+        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) ?? AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: camera), session.canAddInput(input)
+        else {
+            failure = "camera not available"
+            return
+        }
+        session.beginConfiguration()
+        session.sessionPreset = .hd1280x720
+        session.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else {
+            session.commitConfiguration()
+            failure = "camera not available"
+            return
+        }
+        session.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: .main)
+        var types: [AVMetadataObject.ObjectType] = []
+        // UPC-A arrives as EAN-13 with a leading zero on iOS.
+        if formats.contains("EAN_13") || formats.contains("UPC_A") { types.append(.ean13) }
+        if formats.contains("EAN_8") { types.append(.ean8) }
+        if formats.contains("UPC_E") { types.append(.upce) }
+        output.metadataObjectTypes = types.filter { output.availableMetadataObjectTypes.contains($0) }
+        session.commitConfiguration()
+        // Lock autofocus to near range — food barcodes are usually close up.
+        if (try? camera.lockForConfiguration()) != nil {
+            if camera.isAutoFocusRangeRestrictionSupported { camera.autoFocusRangeRestriction = .near }
+            camera.unlockForConfiguration()
+        }
+
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        view.layer.addSublayer(layer)
+        previewLayer = layer
+
+        shade.fillRule = .evenOdd
+        shade.fillColor = UIColor.black.withAlphaComponent(0.6).cgColor
+        view.layer.addSublayer(shade)
+        aim.fillColor = UIColor.clear.cgColor
+        // Emerald-500 — matches the app's primary accent color.
+        aim.strokeColor = UIColor(red: 16.0 / 255.0, green: 185.0 / 255.0, blue: 129.0 / 255.0, alpha: 1).cgColor
+        aim.lineWidth = 3
+        view.layer.addSublayer(aim)
+
+        let close = UIButton(type: .system)
+        close.setTitle("✕", for: .normal)
+        close.setTitleColor(.white, for: .normal)
+        close.titleLabel?.font = .systemFont(ofSize: 24)
+        close.accessibilityLabel = NSLocalizedString("Cancel", comment: "")
+        close.addTarget(self, action: #selector(cancel), for: .touchUpInside)
+        close.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(close)
+        NSLayoutConstraint.activate([
+            close.widthAnchor.constraint(equalToConstant: 48),
+            close.heightAnchor.constraint(equalToConstant: 48),
+            close.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
+            close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+        ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let b = view.bounds
+        previewLayer?.frame = b
+        let w = min(b.width, b.height) * 0.82
+        let h = w * 0.56
+        let window = CGRect(x: (b.width - w) / 2, y: (b.height - h) / 2, width: w, height: h)
+        let round = UIBezierPath(roundedRect: window, cornerRadius: 18)
+        let outside = UIBezierPath(rect: b)
+        outside.append(round)
+        shade.frame = b
+        shade.path = outside.cgPath
+        aim.frame = b
+        aim.path = round.cgPath
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        queue.async { [session] in if !session.isRunning { session.startRunning() } }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if let failure = failure { done(nil, nil, failure) }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        queue.async { [session] in if session.isRunning { session.stopRunning() } }
+    }
+
+    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
+        for case let code as AVMetadataMachineReadableCodeObject in objects {
+            guard var value = code.stringValue, !value.isEmpty else { continue }
+            var format: String
+            switch code.type {
+            case .ean8: format = "EAN_8"
+            case .upce: format = "UPC_E"
+            default:
+                format = "EAN_13"
+                if value.count == 13, value.hasPrefix("0"), formats.contains("UPC_A") {
+                    value.removeFirst()
+                    format = "UPC_A"
+                } else if !formats.contains("EAN_13") {
+                    continue
+                }
+            }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            done(value, format, nil)
+            return
+        }
+    }
+
+    @objc private func cancel() {
+        done(nil, nil, nil)
+    }
+
+    private func done(_ value: String?, _ format: String?, _ error: String?) {
+        guard let answer = answer else { return }
+        self.answer = nil
+        queue.async { [session] in if session.isRunning { session.stopRunning() } }
+        dismiss(animated: true) { answer(value, format, error) }
+    }
+}
+`;
+
+if (existsSync(iosDir)) {
+  const pluginExisted = existsSync(scannerPlugin);
+  const pluginCurrent = pluginExisted ? readFileSync(scannerPlugin, 'utf8') : '';
+  if (pluginCurrent !== BARCODE_PLUGIN_SOURCE) {
+    writeFileSync(scannerPlugin, BARCODE_PLUGIN_SOURCE);
+    console.log(
+      pluginExisted
+        ? `  MacroTrackerBarcodeScannerPlugin.swift: refreshed`
+        : `  MacroTrackerBarcodeScannerPlugin.swift: created`,
+    );
+    changed = true;
+  }
+
+  // Check whether the pbxproj already references the plugin file. If not,
+  // tell the user to add it in Xcode once. We DON'T try to auto-patch the
+  // pbxproj because Capacitor projects can be regenerated and silently
+  // corrupting it is worse than one-time instructions.
+  if (existsSync(pbxproj)) {
+    const proj = readFileSync(pbxproj, 'utf8');
+    if (!proj.includes('MacroTrackerBarcodeScannerPlugin.swift')) {
+      console.log('');
+      console.log('  ⚠️  ONE-TIME SETUP NEEDED:');
+      console.log('     In Xcode, drag MacroTrackerBarcodeScannerPlugin.swift');
+      console.log('     from Finder (ios/App/App/) into the "App" group in the');
+      console.log('     Project navigator. Check "Copy items if needed" is OFF,');
+      console.log('     and ensure the "App" target is checked. Then rebuild.');
+      console.log('     After that, future cap:sync runs will update the file');
+      console.log('     in place without needing any Xcode steps.');
+      console.log('');
+    }
   }
 }
 

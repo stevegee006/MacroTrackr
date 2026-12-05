@@ -290,10 +290,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         ${QUICK_ACTION_MARKER} cold-launch
+        NSLog("[MacroTrackr] scene willConnectTo — shortcutItem=\\(String(describing: connectionOptions.shortcutItem?.type))")
         if let shortcutItem = connectionOptions.shortcutItem,
            shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
             UserDefaults.standard.set("scan", forKey: "_cap_${QUICK_ACTION_PREF_KEY}")
             UserDefaults.standard.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
+            UserDefaults.standard.synchronize()
+            NSLog("[MacroTrackr] cold-launch: wrote 'scan' to UserDefaults")
         }
 
         guard let _ = (scene as? UIWindowScene) else { return }
@@ -318,9 +321,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func windowScene(_ windowScene: UIWindowScene,
                      performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {
+        NSLog("[MacroTrackr] windowScene performActionFor — type=\\(shortcutItem.type)")
         if shortcutItem.type == "${QUICK_ACTION_SHORTCUT_TYPE}" {
             UserDefaults.standard.set("scan", forKey: "_cap_${QUICK_ACTION_PREF_KEY}")
             UserDefaults.standard.set("scan", forKey: "${QUICK_ACTION_PREF_KEY}")
+            UserDefaults.standard.synchronize()
+            NSLog("[MacroTrackr] warm-resume: wrote 'scan' to UserDefaults")
         }
         completionHandler(true)
     }
@@ -389,10 +395,22 @@ public class MacroTrackerBarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
         let formats = Set(asked.isEmpty ? Self.foodFormats : asked)
         let open = {
             DispatchQueue.main.async {
-                guard let host = self.bridge?.viewController else {
+                // Present from the topmost view controller in the key window,
+                // not self.bridge?.viewController. The Capacitor bridge VC's
+                // view can be sized by the webview's safe-area handling so
+                // that a .fullScreen modal from it only covers the bridge VC
+                // and leaves the BottomNav visible. The window's root always
+                // fills the screen.
+                let keyWindow = UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .flatMap { $0.windows }
+                    .first { $0.isKeyWindow }
+                guard let root = keyWindow?.rootViewController ?? self.bridge?.viewController else {
                     call.reject("camera not available")
                     return
                 }
+                var top: UIViewController = root
+                while let presented = top.presentedViewController { top = presented }
                 let screen = MacroTrackerScanViewController(formats: formats) { value, format, error in
                     if let value = value {
                         call.resolve([
@@ -407,7 +425,8 @@ public class MacroTrackerBarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
                     }
                 }
                 screen.modalPresentationStyle = .fullScreen
-                host.present(screen, animated: true)
+                screen.modalPresentationCapturesStatusBarAppearance = true
+                top.present(screen, animated: true)
             }
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -444,9 +463,21 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
     override var prefersStatusBarHidden: Bool { false }
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+        // Belt-and-suspenders: force the view to the window's full bounds
+        // so no safe-area insets from the presenter can shrink us.
+        if let window = view.window ?? UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .flatMap({ $0.windows })
+            .first(where: { $0.isKeyWindow }) {
+            view.frame = window.bounds
+        }
+        edgesForExtendedLayout = .all
+        extendedLayoutIncludesOpaqueBars = true
 
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) ?? AVCaptureDevice.default(for: .video),
               let input = try? AVCaptureDeviceInput(device: camera), session.canAddInput(input)

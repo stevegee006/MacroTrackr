@@ -46,13 +46,18 @@ export function installAppLifecycleHandlers(
     try {
       const { Preferences } = await import('@capacitor/preferences');
       const { value } = await Preferences.get({ key: PENDING_ACTION_KEY });
+      // eslint-disable-next-line no-console
+      console.log('[MacroTrackr] tryConsume: pendingQuickAction =', value);
       if (value === 'scan') {
         await Preferences.remove({ key: PENDING_ACTION_KEY });
+        // eslint-disable-next-line no-console
+        console.log('[MacroTrackr] routing to /scan');
         onQuickAction('/scan');
         return true;
       }
-    } catch {
-      // Preferences unavailable — ignore.
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.log('[MacroTrackr] tryConsume error:', e);
     }
     return false;
   }

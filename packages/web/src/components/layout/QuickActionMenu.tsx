@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, ScanBarcode, ScanLine } from 'lucide-react';
 
@@ -40,14 +40,35 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
     setMounted(true);
   }, []);
 
-  // Temporary diagnostic so we can confirm whether the component is at
-  // least receiving `open=true`. If this log never appears in the Safari
-  // devtools when you long-press, the bottom nav isn't actually firing
-  // onLongPress.
+  // Two phases:
+  //   `rendered`  — in the DOM (so the browser can paint the initial
+  //                 translateY(100%) state and then transition to 0)
+  //   `shown`     — animation complete, actively visible (triggers the
+  //                 "slide up" by flipping translateY to 0)
+  // On close, we flip `shown` back to false to animate down, then wait
+  // for the transitionend before unmounting.
+  const [rendered, setRendered] = useState(false);
+  const [shown, setShown] = useState(false);
+  const closingRef = useRef(false);
+
   useEffect(() => {
-    // eslint-disable-next-line no-console
-    console.log('[QuickActionMenu]', { open, mounted });
-  }, [open, mounted]);
+    if (open) {
+      closingRef.current = false;
+      setRendered(true);
+      // Next frame → flip to shown so CSS transition runs from the
+      // initial translateY(100%) state.
+      const raf = requestAnimationFrame(() => setShown(true));
+      return () => cancelAnimationFrame(raf);
+    } else if (rendered) {
+      closingRef.current = true;
+      setShown(false);
+      // After the slide-down animation, remove from DOM.
+      const t = setTimeout(() => {
+        if (closingRef.current) setRendered(false);
+      }, 250);
+      return () => clearTimeout(t);
+    }
+  }, [open, rendered]);
 
   useEffect(() => {
     if (!open) return;
@@ -55,8 +76,6 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
-    // Lock body scroll while sheet is open — otherwise a tap on a tile could
-    // briefly scroll the page under the sheet before the handler runs.
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -65,7 +84,7 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
     };
   }, [open, onClose]);
 
-  if (!open || !mounted) return null;
+  if (!rendered || !mounted) return null;
 
   // Portal to body — this is critical. BottomNav uses `transform:
   // translateZ(0)` (to isolate the GPU layer and stop the splash wordmark
@@ -87,17 +106,25 @@ export function QuickActionMenu({ open, onClose, onPick }: QuickActionMenuProps)
       aria-modal="true"
       role="dialog"
     >
-      {/* Backdrop */}
+      {/* Backdrop — fades with the sheet */}
       <button
         type="button"
         aria-label="Close quick actions"
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-250"
+        style={{
+          opacity: shown ? 1 : 0,
+          transitionDuration: '250ms',
+        }}
         onClick={onClose}
       />
 
-      {/* Sheet */}
+      {/* Sheet — slides up from below */}
       <div
         className="relative w-full max-w-md rounded-t-3xl bg-white dark:bg-gray-900 shadow-2xl px-6 pt-3 pb-8 pb-safe"
+        style={{
+          transform: shown ? 'translateY(0)' : 'translateY(100%)',
+          transition: 'transform 300ms cubic-bezier(0.32, 0.72, 0, 1)',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drag handle */}

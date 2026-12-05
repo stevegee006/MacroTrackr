@@ -5,7 +5,18 @@ import {
   foodLogQuerySchema,
   foodLogRangeSchema,
 } from '@macrotracker/shared';
+import { z } from 'zod';
 import * as foodLogService from '../../services/food-log.service.js';
+
+const frequentQuerySchema = z.object({
+  mealType: z.enum(['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']).optional(),
+  days: z.coerce.number().int().min(1).max(365).default(30),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+
+const recentQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
 
 export default async function foodLogRoutes(fastify: FastifyInstance) {
   fastify.addHook('onRequest', fastify.authenticate);
@@ -28,12 +39,16 @@ export default async function foodLogRoutes(fastify: FastifyInstance) {
     return { data: range };
   });
 
+  // mealType is optional: without it, frequency is across all meals.
   fastify.get('/food-log/frequent', async (request) => {
-    const { mealType, days, limit } = (request.query as { mealType?: string; days?: string; limit?: string });
-    const mt = mealType || 'BREAKFAST';
-    const d = days ? parseInt(days) : 30;
-    const l = limit ? parseInt(limit) : 10;
-    const data = await foodLogService.getFrequentFoods(fastify, request.user.sub, mt, d, l);
+    const { mealType, days, limit } = frequentQuerySchema.parse(request.query);
+    const data = await foodLogService.getFrequentFoods(fastify, request.user.sub, mealType, days, limit);
+    return { data };
+  });
+
+  fastify.get('/food-log/recent', async (request) => {
+    const { limit } = recentQuerySchema.parse(request.query);
+    const data = await foodLogService.getRecentFoods(fastify, request.user.sub, limit);
     return { data };
   });
 

@@ -16,6 +16,7 @@ import macroPlanRoutes from './routes/macro-plan/index.js';
 import mealPlanRoutes from './routes/meal-plan/index.js';
 import adminRoutes from './routes/admin/index.js';
 import measurementRoutes from './routes/measurements/index.js';
+import favoriteRoutes from './routes/favorites/index.js';
 import progressPhotoRoutes from './routes/progress-photos/index.js';
 import oauthRoutes from './routes/auth/oauth.js';
 import ssoRoutes from './routes/auth/sso.js';
@@ -88,6 +89,7 @@ export async function buildApp() {
       await api.register(mealPlanRoutes);
       await api.register(adminRoutes);
       await api.register(measurementRoutes);
+      await api.register(favoriteRoutes);
       await api.register(progressPhotoRoutes);
     },
     { prefix: '/api/v1' },

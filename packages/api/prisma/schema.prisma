@@ -10,17 +10,17 @@ datasource db {
 // ─── Users ───────────────────────────────────────────────────────
 
 model User {
-  id              String       @id @default(uuid()) @db.Uuid
-  email           String       @unique @db.VarChar(255)
-  passwordHash    String?      @map("password_hash") @db.VarChar(255)
-  displayName     String?      @map("display_name") @db.VarChar(100)
-  avatarUrl       String?      @map("avatar_url") @db.Text
-  authProvider    AuthProvider @default(LOCAL) @map("auth_provider")
-  oauthProviderId String?      @map("oauth_provider_id") @db.VarChar(255)
-  isAdmin             Boolean      @default(false) @map("is_admin")
-  mustChangePassword  Boolean      @default(false) @map("must_change_password")
-  createdAt           DateTime     @default(now()) @map("created_at")
-  updatedAt       DateTime     @updatedAt @map("updated_at")
+  id                 String       @id @default(uuid()) @db.Uuid
+  email              String       @unique @db.VarChar(255)
+  passwordHash       String?      @map("password_hash") @db.VarChar(255)
+  displayName        String?      @map("display_name") @db.VarChar(100)
+  avatarUrl          String?      @map("avatar_url") @db.Text
+  authProvider       AuthProvider @default(LOCAL) @map("auth_provider")
+  oauthProviderId    String?      @map("oauth_provider_id") @db.VarChar(255)
+  isAdmin            Boolean      @default(false) @map("is_admin")
+  mustChangePassword Boolean      @default(false) @map("must_change_password")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
 
   profile          UserProfile?
   settings         UserSettings?
@@ -30,6 +30,7 @@ model User {
   passkeys         Passkey[]
   bodyMeasurements BodyMeasurement[]
   progressPhotos   ProgressPhoto[]
+  favoriteFoods    FavoriteFood[]
 
   @@map("users")
 }
@@ -119,17 +120,17 @@ enum Units {
 // ─── Passkeys (WebAuthn) ─────────────────────────────────────────
 
 model Passkey {
-  id                String   @id @default(uuid()) @db.Uuid
-  userId            String   @map("user_id") @db.Uuid
-  credentialId      String   @unique @map("credential_id") @db.Text
-  publicKey         String   @map("public_key") @db.Text
-  counter           BigInt   @default(0)
-  transports        String[] @default([])
-  deviceType        String?  @map("device_type") @db.VarChar(50)
-  backedUp          Boolean  @default(false) @map("backed_up")
-  friendlyName      String?  @map("friendly_name") @db.VarChar(100)
-  createdAt         DateTime @default(now()) @map("created_at")
-  lastUsedAt        DateTime? @map("last_used_at")
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  credentialId String    @unique @map("credential_id") @db.Text
+  publicKey    String    @map("public_key") @db.Text
+  counter      BigInt    @default(0)
+  transports   String[]  @default([])
+  deviceType   String?   @map("device_type") @db.VarChar(50)
+  backedUp     Boolean   @default(false) @map("backed_up")
+  friendlyName String?   @map("friendly_name") @db.VarChar(100)
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastUsedAt   DateTime? @map("last_used_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -205,7 +206,8 @@ model FoodItem {
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
-  foodLogs FoodLog[]
+  foodLogs  FoodLog[]
+  favorites FavoriteFood[]
 
   @@index([barcode])
   @@index([name])
@@ -226,7 +228,10 @@ enum FoodSource {
 model FoodLog {
   id            String   @id @default(uuid()) @db.Uuid
   userId        String   @map("user_id") @db.Uuid
-  foodItemId    String   @map("food_item_id") @db.Uuid
+  // Null for a quick add (calories/macros typed in, no saved food); the
+  // entry then carries its own `name`.
+  foodItemId    String?  @map("food_item_id") @db.Uuid
+  name          String?  @db.VarChar(255)
   logDate       DateTime @map("log_date") @db.Date
   mealType      MealType @map("meal_type")
   servingQty    Float    @map("serving_qty")
@@ -240,8 +245,8 @@ model FoodLog {
   notes         String?  @db.Text
   createdAt     DateTime @default(now()) @map("created_at")
 
-  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  foodItem FoodItem @relation(fields: [foodItemId], references: [id])
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  foodItem FoodItem? @relation(fields: [foodItemId], references: [id], onDelete: Restrict)
 
   @@index([userId, logDate])
   @@index([logDate])
@@ -327,4 +332,20 @@ model MealPlan {
 
   @@index([userId])
   @@map("meal_plans")
+}
+
+// ─── Favorite Foods ──────────────────────────────────────────────
+// Per-user stars. FoodItem itself is shared by all users, so favorites
+// can't live on it.
+
+model FavoriteFood {
+  userId     String   @map("user_id") @db.Uuid
+  foodItemId String   @map("food_item_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  foodItem FoodItem @relation(fields: [foodItemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, foodItemId])
+  @@map("favorite_foods")
 }

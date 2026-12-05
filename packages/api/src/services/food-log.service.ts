@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { CreateFoodLogInput, UpdateFoodLogInput } from '@macrotracker/shared';
+import type { CreateFoodLogInput, UpdateFoodLogInput, MealType } from '@macrotracker/shared';
 import { NotFoundError, ForbiddenError } from '../utils/errors.js';
 
 export async function getLogByDate(fastify: FastifyInstance, userId: string, date: string) {
@@ -105,41 +105,35 @@ export async function getLogEntriesForExport(
 export async function getFrequentFoods(
   fastify: FastifyInstance,
   userId: string,
-  mealType: string,
+  mealType: MealType | undefined,
   days: number = 30,
   limit: number = 10,
 ) {
   const since = new Date();
   since.setDate(since.getDate() - days);
 
-  // Get all food log entries for this meal type in the lookback period
+  // All entries with a saved food in the lookback period (optionally one
+  // meal), newest first so the first one seen per food is its last serving.
   const logs = await fastify.prisma.foodLog.findMany({
     where: {
       userId,
-      mealType: mealType as any,
+      foodItemId: { not: null },
+      ...(mealType ? { mealType } : {}),
       logDate: { gte: since },
     },
+    orderBy: { createdAt: 'desc' },
     select: {
       foodItemId: true,
       servingSizeG: true,
       servingQty: true,
-      foodItem: {
-        select: {
-          id: true,
-          name: true,
-          brand: true,
-          caloriesPer100g: true,
-          proteinPer100g: true,
-          carbsPer100g: true,
-          fatPer100g: true,
-        },
-      },
+      foodItem: true,
     },
   });
 
   // Count occurrences per foodItem, keep most recent serving info
-  const counts = new Map<string, { count: number; foodItem: typeof logs[0]['foodItem']; servingSizeG: number; servingQty: number }>();
+  const counts = new Map<string, { count: number; foodItem: NonNullable<typeof logs[0]['foodItem']>; servingSizeG: number; servingQty: number }>();
   for (const log of logs) {
+    if (!log.foodItemId || !log.foodItem) continue;
     const existing = counts.get(log.foodItemId);
     if (existing) {
       existing.count++;
@@ -165,11 +159,58 @@ export async function getFrequentFoods(
     }));
 }
 
+/**
+ * The user's last `limit` distinct saved foods, newest first, each with the
+ * serving it was last logged at. Quick adds (no saved food) are skipped.
+ */
+export async function getRecentFoods(fastify: FastifyInstance, userId: string, limit: number = 20) {
+  const logs = await fastify.prisma.foodLog.findMany({
+    where: { userId, foodItemId: { not: null } },
+    orderBy: { createdAt: 'desc' },
+    take: 300,
+    select: { foodItemId: true, servingSizeG: true, servingQty: true, foodItem: true },
+  });
+  const seen = new Set<string>();
+  const out: { foodItem: NonNullable<typeof logs[0]['foodItem']>; servingSizeG: number; servingQty: number }[] = [];
+  for (const log of logs) {
+    if (!log.foodItemId || !log.foodItem || seen.has(log.foodItemId)) continue;
+    seen.add(log.foodItemId);
+    out.push({ foodItem: log.foodItem, servingSizeG: log.servingSizeG, servingQty: log.servingQty });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 export async function createLogEntry(
   fastify: FastifyInstance,
   userId: string,
   input: CreateFoodLogInput,
 ) {
+  if (!('foodItemId' in input)) {
+    // Quick add: the totals are what the user typed; there is no food to
+    // scale, so servingQty 1 and servingSizeG 0 mark "no serving".
+    const round1 = (n: number | undefined) => Math.round((n ?? 0) * 10) / 10;
+    return fastify.prisma.foodLog.create({
+      data: {
+        userId,
+        foodItemId: null,
+        name: input.name,
+        logDate: new Date(input.logDate),
+        mealType: input.mealType,
+        servingQty: 1,
+        servingSizeG: 0,
+        totalCalories: Math.round(input.calories),
+        totalProteinG: round1(input.proteinG),
+        totalCarbsG: round1(input.carbsG),
+        totalFatG: round1(input.fatG),
+        totalFiberG: null,
+        totalSugarG: null,
+        notes: input.notes ?? null,
+      },
+      include: { foodItem: true },
+    });
+  }
+
   const foodItem = await fastify.prisma.foodItem.findUnique({
     where: { id: input.foodItemId },
   });
@@ -222,7 +263,9 @@ export async function updateLogEntry(
     || input.totalCarbsG !== undefined || input.totalFatG !== undefined;
 
   let macros;
-  if (hasOverrides) {
+  if (hasOverrides || !existing.foodItem) {
+    // A quick add has no food to recalculate from, so its totals only change
+    // when new ones are sent.
     macros = {
       totalCalories: input.totalCalories ?? existing.totalCalories,
       totalProteinG: input.totalProteinG ?? existing.totalProteinG,
@@ -232,17 +275,18 @@ export async function updateLogEntry(
       totalSugarG: input.totalSugarG !== undefined ? input.totalSugarG : existing.totalSugarG,
     };
   } else {
+    const fi = existing.foodItem;
     const factor = (servingSizeG * servingQty) / 100;
     macros = {
-      totalCalories: Math.round(existing.foodItem.caloriesPer100g * factor),
-      totalProteinG: Math.round(existing.foodItem.proteinPer100g * factor * 10) / 10,
-      totalCarbsG: Math.round(existing.foodItem.carbsPer100g * factor * 10) / 10,
-      totalFatG: Math.round(existing.foodItem.fatPer100g * factor * 10) / 10,
-      totalFiberG: existing.foodItem.fiberPer100g != null
-        ? Math.round(existing.foodItem.fiberPer100g * factor * 10) / 10
+      totalCalories: Math.round(fi.caloriesPer100g * factor),
+      totalProteinG: Math.round(fi.proteinPer100g * factor * 10) / 10,
+      totalCarbsG: Math.round(fi.carbsPer100g * factor * 10) / 10,
+      totalFatG: Math.round(fi.fatPer100g * factor * 10) / 10,
+      totalFiberG: fi.fiberPer100g != null
+        ? Math.round(fi.fiberPer100g * factor * 10) / 10
         : null,
-      totalSugarG: existing.foodItem.sugarPer100g != null
-        ? Math.round(existing.foodItem.sugarPer100g * factor * 10) / 10
+      totalSugarG: fi.sugarPer100g != null
+        ? Math.round(fi.sugarPer100g * factor * 10) / 10
         : null,
     };
   }
@@ -252,6 +296,8 @@ export async function updateLogEntry(
     data: {
       logDate: input.logDate ? new Date(input.logDate) : existing.logDate,
       mealType: input.mealType ?? existing.mealType,
+      // Only a quick add can be renamed; a saved food's name lives on the food.
+      name: !existing.foodItem && input.name ? input.name : existing.name,
       servingQty,
       servingSizeG,
       ...macros,

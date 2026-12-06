@@ -1197,6 +1197,19 @@ Ordered roughly by damage-per-effort of ignoring them.
     Use plain `pt-safe` on mobile and a breakpoint variant (`lg:pt-6`) for
     desktop spacing instead. Check the top of the dashboard on device after
     any padding change.
+
+68. **Postgres `date` columns arrive as UTC midnight.** `measuredAt` and
+    `takenAt` come back as `"2026-11-22T00:00:00.000Z"`; `new Date(x)
+    .toLocaleDateString()` shows the day before anywhere west of UTC (the
+    second-pass review's B1). Use `dateOnly` / `dateOnlyLabel` from
+    `lib/dates.ts` for any date-only API value.
+
+69. **Sheets: use `title`, and `useSheetEscape` for sub-screens.** `Sheet`'s
+    `title` prop draws the heading with the shared close X (`SheetClose`);
+    only Track passes a custom `header`. Content with its own Back
+    (Track) registers `useSheetEscape` so Escape steps back instead of
+    closing. The toast reads `useAnySheetOpen()`: above the nav normally,
+    at the top while a sheet is open so it never covers sheet rows.
 ---
 
 ## Recent work log (this session)
@@ -1474,11 +1487,15 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time. Build 9
-    uploaded 2026-12-05 (server picker, Profile/Settings redesign (Phase 4),
-    swipe back, recipes); the next upload is Build 10. API redeployed for
-    it (`20261208_recipes` migration, CORS for `capacitor://localhost`,
-    `/health` `app` field); recipes confirmed on device 2026-12-05.
+M7. Remaining TestFlight builds: bump the Build number each time. Build 10
+    uploaded 2026-12-05 (second-pass review fixes, b52abd3: date-only
+    values, Escape as Back in Track, 7 s pausable Undo toast, Edit targets
+    sheet with macro total, close X in every sheet, larger rings, recipe
+    search); the next upload is Build 11. Build 9 (server picker, Phase 4,
+    swipe back, recipes) needed the API redeployed (`20261208_recipes`,
+    CORS for `capacitor://localhost`, `/health` `app` field); Build 10's
+    server-side parts (USDA names, brand-aware duplicate check) need a
+    redeploy but no migration.
 
 ### Web / backend
 

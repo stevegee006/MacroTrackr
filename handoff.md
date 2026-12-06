@@ -721,7 +721,8 @@ is written by this script on each sync, idempotently:
   `/scan`. **Not confirmed working** — see current state.
 - **Resume recovery** — `app-lifecycle.ts` hard-reloads the webview if the app
   was backgrounded >30 min, because iOS kills the WebContent process under
-  memory pressure and leaves a blank screen.
+  memory pressure and leaves a blank screen. Any full load lands on the
+  root page, which reloads at `/?resume=<path>` (#73).
 
 **Distribution:** TestFlight, **internal testing only** — the author does not
 want Apple review yet (#62).
@@ -1543,10 +1544,14 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time. Build 11
-    uploaded 2026-12-05 (5e1ebd9: compact bottom nav "option B", scanner
-    close and torch moved to the bottom, scrollbar gutter); the next
-    upload is Build 12. No API change. Build 10 (second-pass review fixes,
+M7. Remaining TestFlight builds: bump the Build number each time. Build 13
+    uploaded 2026-12-06 (b2d0f76: the black screen after a resume reload is
+    fixed, #73; confirmed on device); the next upload is Build 14. No API
+    change. Build 12 (762061d, b79756a: goal celebrations, streak recovery
+    tokens, dismissible missed-day banner) needed the API redeployed
+    (`20261209_streak_recoveries`). Build 11 (5e1ebd9: compact bottom nav
+    "option B", scanner close and torch moved to the bottom, scrollbar
+    gutter; no API change). Build 10 (second-pass review fixes,
     b52abd3: date-only values, Escape as Back in Track, 7 s pausable Undo
     toast, Edit targets sheet with macro total, close X in every sheet,
     larger rings, recipe search). Build 9 (server picker, Phase 4,

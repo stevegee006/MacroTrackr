@@ -23,6 +23,8 @@ import { usePendingDeletes } from '@/components/dashboard/use-pending-deletes';
 import { useStreak } from '@/lib/use-streak';
 import { generateShareImage, shareMacrosImage } from '@/components/dashboard/share-image';
 
+const RESTORE_DISMISS_KEY = 'macrotrackr-restore-dismissed';
+
 function getSmartGreeting(
   profile: UserProfile | undefined,
   totals: DailySummary['totals'] | undefined,
@@ -184,6 +186,17 @@ function Dashboard() {
   const { data: streakStatus } = useStreak();
   const streak = streakStatus?.current ?? 0;
   const openStreak = () => openTrack({ view: 'streak' });
+  // The "Missed a day?" banner can be dismissed for that gap; the offer
+  // stays in the Streak view, and a new gap shows the banner again.
+  const restoreKey = streakStatus?.restore?.dates.join(',') ?? '';
+  const [dismissedRestore, setDismissedRestore] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : localStorage.getItem(RESTORE_DISMISS_KEY),
+  );
+  const restoreDismissed = !!restoreKey && dismissedRestore === restoreKey;
+  const dismissRestore = () => {
+    localStorage.setItem(RESTORE_DISMISS_KEY, restoreKey);
+    setDismissedRestore(restoreKey);
+  };
 
   if ((summaryLoading && !summary) || (entriesLoading && !entries)) {
     return (
@@ -263,18 +276,28 @@ function Dashboard() {
         <WeekStrip selected={date} onSelect={selectDate} />
       )}
 
-      {isToday && streakStatus?.restore && (
-        <button
-          type="button"
-          onClick={openStreak}
-          className="flex w-full items-center gap-3 rounded-2xl border-2 border-sky-300 bg-sky-50 p-3 text-left active:scale-[0.99] dark:border-sky-800 dark:bg-sky-950/40"
-        >
-          <ShieldCheck className="h-6 w-6 shrink-0 text-sky-500" aria-hidden />
-          <span className="text-sm text-gray-800 dark:text-gray-100">
-            <span className="font-semibold">Missed a day?</span> Use a recovery token to keep your{' '}
-            {streakStatus.restore.streakAfter}-day streak.
-          </span>
-        </button>
+      {isToday && streakStatus?.restore && !restoreDismissed && (
+        <div className="flex items-center rounded-2xl border-2 border-sky-300 bg-sky-50 dark:border-sky-800 dark:bg-sky-950/40">
+          <button
+            type="button"
+            onClick={openStreak}
+            className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl p-3 text-left active:scale-[0.99]"
+          >
+            <ShieldCheck className="h-6 w-6 shrink-0 text-sky-500" aria-hidden />
+            <span className="text-sm text-gray-800 dark:text-gray-100">
+              <span className="font-semibold">Missed a day?</span> Use a recovery token to keep your{' '}
+              {streakStatus.restore.streakAfter}-day streak.
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={dismissRestore}
+            aria-label="Dismiss"
+            className="mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-500 hover:bg-sky-100 dark:text-gray-400 dark:hover:bg-sky-900/40"
+          >
+            <X className="h-5 w-5" aria-hidden />
+          </button>
+        </div>
       )}
 
       {s && totals && (

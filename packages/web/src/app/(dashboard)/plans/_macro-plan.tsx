@@ -11,10 +11,11 @@ import { Sheet } from '@/components/ui/Sheet';
 import { GOAL_LABELS } from '@macrotracker/shared';
 import type { MacroPlan, Goal } from '@macrotracker/shared';
 import { Check, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { carbsToMatch, macroCalories, reasoningMatchesTargets } from '@/lib/plans';
 
 // Plans (UX redesign Phase 4): the active plan pinned on top, other plans
 // below with Activate, and "+ New plan" opening the Manual / AI forms in a
-// sheet. The active plan is the source of truth for the user's goal and
+// sheet. Editing a plan opens the same kind of sheet. The active plan is the source of truth for the user's goal and
 // daily targets.
 
 type CreateTab = 'manual' | 'ai';
@@ -66,6 +67,7 @@ export default function MacroPlanContent() {
   const all = plans?.data ?? [];
   const active = all.find((p) => p.isActive) ?? null;
   const others = all.filter((p) => !p.isActive);
+  const editing = all.find((p) => p.id === editingId) ?? null;
 
   return (
     <section className="space-y-3">
@@ -74,11 +76,7 @@ export default function MacroPlanContent() {
           <Spinner />
         </div>
       ) : active ? (
-        editingId === active.id ? (
-          <PlanEditor plan={active} onDone={() => setEditingId(null)} />
-        ) : (
-          <ActivePlanCard plan={active} onEdit={() => setEditingId(active.id)} />
-        )
+        <ActivePlanCard plan={active} onEdit={() => setEditingId(active.id)} />
       ) : (
         <Card className="py-6 text-center">
           <p className="font-semibold">No active plan</p>
@@ -95,10 +93,7 @@ export default function MacroPlanContent() {
       {others.length > 0 && (
         <div className="space-y-2 pt-2">
           <h2 className="text-lg font-semibold">Other plans</h2>
-          {others.map((plan) =>
-            editingId === plan.id ? (
-              <PlanEditor key={plan.id} plan={plan} onDone={() => setEditingId(null)} />
-            ) : (
+          {others.map((plan) => (
               <Card key={plan.id} className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -141,8 +136,7 @@ export default function MacroPlanContent() {
                   Activate
                 </Button>
               </Card>
-            ),
-          )}
+          ))}
           {activateMutation.isError && <p className="text-sm text-red-600">Could not activate that plan. Try again.</p>}
         </div>
       )}
@@ -151,15 +145,27 @@ export default function MacroPlanContent() {
         open={creating}
         onClose={() => setCreating(false)}
         label="New plan"
-        header={<h2 className="pb-3 text-xl font-bold text-gray-900 dark:text-gray-100">New plan</h2>}
+        title="New plan"
       >
         <NewPlanForms onCreated={() => setCreating(false)} />
+      </Sheet>
+
+      <Sheet
+        open={editing != null}
+        onClose={() => setEditingId(null)}
+        label={editing?.isActive ? 'Edit targets' : 'Edit plan'}
+        title={editing?.isActive ? 'Edit targets' : 'Edit plan'}
+      >
+        {editing && <PlanEditor key={editing.id} plan={editing} onDone={() => setEditingId(null)} />}
       </Sheet>
     </section>
   );
 }
 
 function ActivePlanCard({ plan, onEdit }: { plan: MacroPlan; onEdit: () => void }) {
+  // The reasoning is written once, at generation; after a hand edit it
+  // explains numbers the plan no longer has.
+  const edited = !!plan.reasoning && !reasoningMatchesTargets(plan.reasoning, plan);
   return (
     <Card className="space-y-4 ring-2 ring-emerald-500" data-tutorial="active-plan">
       <div className="flex items-start justify-between gap-3">
@@ -194,8 +200,14 @@ function ActivePlanCard({ plan, onEdit }: { plan: MacroPlan; onEdit: () => void 
       {plan.reasoning && !isManual(plan) && (
         <details className="group">
           <summary className="flex min-h-[44px] cursor-pointer list-none items-center text-sm font-semibold text-emerald-600 dark:text-emerald-400">
-            Why these numbers?
+            {edited ? 'How the AI first worked out this plan' : 'Why these numbers?'}
           </summary>
+          {edited && (
+            <p className="mb-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              You edited these targets after the AI suggested them, so the numbers below are the original ones, not your
+              current targets.
+            </p>
+          )}
           <p className="whitespace-pre-wrap text-sm text-gray-700 dark:text-gray-300">{plan.reasoning}</p>
         </details>
       )}
@@ -247,12 +259,57 @@ function TargetInputs({ value, onChange }: { value: Targets; onChange: (t: Targe
       onChange={(e) => onChange({ ...value, [key]: e.target.value })}
     />
   );
+  const cal = parseInt(value.calories) || 0;
+  const p = parseInt(value.protein) || 0;
+  const c = parseInt(value.carbs) || 0;
+  const f = parseInt(value.fat) || 0;
+  const total = macroCalories(p, c, f);
+  const gap = total - cal;
+  const carbs = carbsToMatch(cal, p, f);
   return (
-    <div className="grid grid-cols-2 gap-3">
-      {field('calories', 'Calories', '2000')}
-      {field('protein', 'Protein (g)', '150')}
-      {field('carbs', 'Carbs (g)', '200')}
-      {field('fat', 'Fat (g)', '65')}
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-3">
+        {field('calories', 'Calories', '2000')}
+        {field('protein', 'Protein (g)', '150')}
+        {field('carbs', 'Carbs (g)', '200')}
+        {field('fat', 'Fat (g)', '65')}
+      </div>
+      {/* Protein and carbs are 4 kcal/g, fat 9: say when they don't add up to the calories. */}
+      {cal > 0 && total > 0 && (
+        <div className="rounded-xl bg-gray-100 px-3 py-2 text-sm dark:bg-gray-800" aria-live="polite">
+          {Math.abs(gap) <= 10 ? (
+            <p className="text-gray-600 dark:text-gray-300">Macros total {total.toLocaleString('en-US')} kcal, matching calories.</p>
+          ) : (
+            <>
+              <p className="text-gray-700 dark:text-gray-200">
+                Macros total {total.toLocaleString('en-US')} kcal,{' '}
+                <span className="font-semibold text-amber-700 dark:text-amber-400">
+                  {Math.abs(gap).toLocaleString('en-US')} {gap > 0 ? 'over' : 'under'}
+                </span>{' '}
+                your {cal.toLocaleString('en-US')} kcal target.
+              </p>
+              <div className="mt-1 flex flex-wrap gap-x-4">
+                {carbs != null && carbs !== c && (
+                  <button
+                    type="button"
+                    onClick={() => onChange({ ...value, carbs: String(carbs) })}
+                    className="min-h-[44px] font-semibold text-emerald-700 dark:text-emerald-400"
+                  >
+                    Set carbs to {carbs}g
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...value, calories: String(total) })}
+                  className="min-h-[44px] font-semibold text-emerald-700 dark:text-emerald-400"
+                >
+                  Set calories to {total.toLocaleString('en-US')}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -284,8 +341,7 @@ function PlanEditor({ plan, onDone }: { plan: MacroPlan; onDone: () => void }) {
   });
 
   return (
-    <Card className="space-y-4">
-      <h2 className="font-semibold">Edit {plan.isActive ? 'targets' : 'plan'}</h2>
+    <div className="space-y-4 pb-2">
       <Input label="Plan name" value={name} onChange={(e) => setName(e.target.value)} />
       <GoalChips value={goal} onChange={setGoal} />
       <TargetInputs value={targets} onChange={setTargets} />
@@ -298,7 +354,7 @@ function PlanEditor({ plan, onDone }: { plan: MacroPlan; onDone: () => void }) {
         </Button>
       </div>
       {save.isError && <p className="text-sm text-red-600">Could not save the plan. Try again.</p>}
-    </Card>
+    </div>
   );
 }
 

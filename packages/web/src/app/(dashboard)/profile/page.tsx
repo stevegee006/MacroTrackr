@@ -12,7 +12,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { useTrack } from '@/components/track/TrackProvider';
 import { Sheet } from '@/components/ui/Sheet';
 import { Spinner } from '@/components/ui/Spinner';
-import { Row, RowGroup, SheetTitle } from '@/components/ui/RowGroup';
+import { Row, RowGroup } from '@/components/ui/RowGroup';
 import { BodyDetailsForm } from '@/components/profile/BodyDetailsForm';
 
 const SEX_LABELS: Record<string, string> = { MALE: 'Male', FEMALE: 'Female', OTHER: 'Other' };
@@ -122,12 +122,12 @@ export default function ProfilePage() {
 
       {profile && (
         <>
-          <Sheet open={sheet === 'body'} onClose={() => setSheet(null)} label="Body details" header={<SheetTitle>Body details</SheetTitle>}>
+          <Sheet open={sheet === 'body'} onClose={() => setSheet(null)} label="Body details" title="Body details">
             <div>
               <BodyDetailsForm key={profile.heightCm + ':' + profile.age + ':' + profile.birthDate} profile={profile} imperial={imperial} onSaved={() => setSheet(null)} />
             </div>
           </Sheet>
-          <Sheet open={sheet === 'activity'} onClose={() => setSheet(null)} label="Activity level" header={<SheetTitle>Activity level</SheetTitle>}>
+          <Sheet open={sheet === 'activity'} onClose={() => setSheet(null)} label="Activity level" title="Activity level">
             <ActivityPicker current={profile.activityLevel ?? null} onDone={() => setSheet(null)} />
           </Sheet>
         </>

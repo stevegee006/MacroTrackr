@@ -14,7 +14,7 @@ import { HelpCircle, ExternalLink } from 'lucide-react';
 
 // ─── Settings Tab ──────────────────────────────────────────────
 
-const AI_PROVIDERS: { value: AiProvider; label: string }[] = [
+export const AI_PROVIDERS: { value: AiProvider; label: string }[] = [
   { value: 'OPENAI', label: 'OpenAI' },
   { value: 'ANTHROPIC', label: 'Anthropic' },
   { value: 'GEMINI', label: 'Google Gemini' },

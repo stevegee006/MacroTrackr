@@ -1,7 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 
 // Bottom sheet primitive. Motion values mirror openNutrition's Sheet:
 // system grouped background, 22px top corners, 36x5 grabber, 0.4 scrim with
@@ -24,6 +34,45 @@ const SETTLE_MS = 260;
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// How many sheets are open, so the toast can stay clear of them.
+let openSheets = 0;
+const sheetListeners = new Set<() => void>();
+function setOpenSheets(n: number) {
+  openSheets = n;
+  sheetListeners.forEach((l) => l());
+}
+
+/** True while any sheet is open. */
+export function useAnySheetOpen(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      sheetListeners.add(l);
+      return () => sheetListeners.delete(l);
+    },
+    () => openSheets > 0,
+    () => false,
+  );
+}
+
+type EscapeHandler = () => boolean;
+const EscapeContext = createContext<MutableRefObject<EscapeHandler | null> | null>(null);
+
+/**
+ * Lets a sheet's content handle Escape first: return true when it did
+ * something (went back a screen), and the sheet stays open. Return false
+ * to let Escape close the sheet as usual.
+ */
+export function useSheetEscape(handler: EscapeHandler) {
+  const ref = useContext(EscapeContext);
+  useEffect(() => {
+    if (!ref) return;
+    ref.current = handler;
+    return () => {
+      if (ref.current === handler) ref.current = null;
+    };
+  });
+}
+
 /** Bottom padding for a sheet's scroll area: clears the home indicator. */
 export const SAFE_BOTTOM_PAD = 'calc(20px + env(safe-area-inset-bottom, 0px))';
 
@@ -32,7 +81,9 @@ interface SheetProps {
   onClose: () => void;
   /** Accessible name for the dialog. */
   label: string;
-  /** Rendered in the drag zone under the grabber. */
+  /** The sheet's title, shown with a close button (the usual header). */
+  title?: ReactNode;
+  /** A custom header instead of title (Track draws its own). */
   header?: ReactNode;
   children: ReactNode;
   /** 'tall' fixes the height so switching views inside doesn't jump. */
@@ -45,7 +96,7 @@ interface SheetProps {
   scrollBody?: boolean;
 }
 
-export function Sheet({ open, onClose, label, header, children, size = 'auto', scrollBody = true }: SheetProps) {
+export function Sheet({ open, onClose, label, title, header, children, size = 'auto', scrollBody = true }: SheetProps) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
@@ -57,6 +108,7 @@ export function Sheet({ open, onClose, label, header, children, size = 'auto', s
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ y0: number; t0: number; engaged: boolean } | null>(null);
   const restoreFocus = useRef<HTMLElement | null>(null);
+  const escapeRef = useRef<EscapeHandler | null>(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
@@ -84,12 +136,19 @@ export function Sheet({ open, onClose, label, header, children, size = 'auto', s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    setOpenSheets(openSheets + 1);
+    return () => setOpenSheets(openSheets - 1);
+  }, [open]);
+
   // Escape closes; Tab is trapped inside the sheet; page scroll is locked.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
+        if (escapeRef.current?.()) return;
         onCloseRef.current();
         return;
       }
@@ -222,7 +281,14 @@ export function Sheet({ open, onClose, label, header, children, size = 'auto', s
           onTouchCancel={onTouchEnd}
         >
           <div style={{ width: 36, height: 5, borderRadius: 99, background: c.grab, margin: '6px auto 12px' }} />
-          {header}
+          {title != null ? (
+            <div className="flex items-start justify-between gap-3 pb-3">
+              <h2 className="min-w-0 pt-1.5 text-xl font-bold text-gray-900 dark:text-gray-100">{title}</h2>
+              <SheetClose onClose={onClose} />
+            </div>
+          ) : (
+            header
+          )}
         </div>
         <div
           className={
@@ -232,10 +298,24 @@ export function Sheet({ open, onClose, label, header, children, size = 'auto', s
           }
           style={scrollBody ? { paddingBottom: SAFE_BOTTOM_PAD } : undefined}
         >
-          {children}
+          <EscapeContext.Provider value={escapeRef}>{children}</EscapeContext.Provider>
         </div>
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** The sheet close button: same look and place in every sheet header. */
+export function SheetClose({ onClose, className = '' }: { onClose: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Close"
+      className={`-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-gray-500 hover:bg-gray-200 dark:text-gray-400 dark:hover:bg-gray-800 ${className}`}
+    >
+      <X className="h-5 w-5" aria-hidden />
+    </button>
   );
 }

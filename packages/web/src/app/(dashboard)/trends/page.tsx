@@ -8,6 +8,7 @@ import { apiFetch } from '@/lib/api-client';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { addDays, todayString } from '@/lib/utils';
+import { dateOnly } from '@/lib/dates';
 import {
   TREND_RANGES,
   percentOfTarget,
@@ -21,6 +22,7 @@ import { CalorieChart } from '@/components/trends/CalorieChart';
 import { MacroGrid } from '@/components/trends/MacroGrid';
 import { LineChart } from '@/components/trends/LineChart';
 import { useHealthBodySync } from '@/hooks/useHealthKit';
+import { useTrack } from '@/components/track/TrackProvider';
 import { MeasurementsTab } from '@/components/body/Measurements';
 import { PhotosTab } from '@/components/body/ProgressPhotos';
 
@@ -72,6 +74,7 @@ export default function TrendsPage() {
   const isImperial = settingsData?.data?.preferredUnits === 'IMPERIAL';
 
   const health = useHealthBodySync();
+  const { openTrack } = useTrack();
 
   const activePlan = plansRes?.data?.find((p) => p.isActive);
   const fallback: MacroTotals = activePlan
@@ -90,8 +93,7 @@ export default function TrendsPage() {
 
   // ── Body ──
   const measurements = measureRes?.data ?? [];
-  const dateOf = (m: BodyMeasurement) =>
-    typeof m.measuredAt === 'string' ? m.measuredAt.slice(0, 10) : new Date(m.measuredAt).toISOString().slice(0, 10);
+  const dateOf = (m: BodyMeasurement) => dateOnly(m.measuredAt);
   function series(key: keyof BodyMeasurement, convert?: (v: number) => number) {
     return measurements
       .filter((m) => m[key] != null)
@@ -267,9 +269,28 @@ export default function TrendsPage() {
             </p>
           )}
 
-          <LineChart data={weightData} label={`Weight (${wtUnit})`} color="#10b981" unit={wtUnit} />
-          <LineChart data={bfData} label="Body Fat (%)" color="#f59e0b" unit="%" />
-          <LineChart data={leanData} label={`Lean Mass (${wtUnit})`} color="#06b6d4" unit={wtUnit} />
+          <LineChart
+            data={weightData}
+            label={`Weight (${wtUnit})`}
+            color="#10b981"
+            unit={wtUnit}
+            emptyText={`No weigh-ins in the last ${range} days`}
+            emptyAction={{ label: 'Log weight', onClick: () => openTrack({ view: 'weight' }) }}
+          />
+          <LineChart
+            data={bfData}
+            label="Body Fat (%)"
+            color="#f59e0b"
+            unit="%"
+            emptyText={`No body fat readings in the last ${range} days`}
+          />
+          <LineChart
+            data={leanData}
+            label={`Lean Mass (${wtUnit})`}
+            color="#06b6d4"
+            unit={wtUnit}
+            emptyText={`No lean mass readings in the last ${range} days`}
+          />
 
           {circumCharts.length > 0 && (
             <>

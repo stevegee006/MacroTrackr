@@ -26,3 +26,4 @@ export * from './validation/macro-plan.schema.js';
 export * from './validation/meal-plan.schema.js';
 export * from './validation/sso.schema.js';
 export * from './validation/recipe.schema.js';
+export * from './constants/usda-name.js';

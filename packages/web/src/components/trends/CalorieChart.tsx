@@ -40,7 +40,7 @@ export function CalorieChart({ points, weekly }: { points: TrendPoint[]; weekly:
     <Card>
       <div className="mb-2 flex items-baseline justify-between">
         <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-          Calories {weekly ? '· weekly average' : '· daily'}
+          Calories {weekly ? '· weekly average per logged day' : '· daily'}
         </p>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Calories. Target ${target} kcal. ${summary}`}>

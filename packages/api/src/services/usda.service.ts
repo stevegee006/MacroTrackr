@@ -1,3 +1,4 @@
+import { usdaFoodName } from '@macrotracker/shared';
 import { logger } from '../utils/logger.js';
 
 const USDA_BASE_URL = 'https://api.nal.usda.gov/fdc/v1';
@@ -14,6 +15,7 @@ interface UsdaFoodItem {
   description: string;
   brandOwner?: string;
   brandName?: string;
+  subbrandName?: string;
   servingSize?: number;
   servingSizeUnit?: string;
   foodNutrients: UsdaNutrient[];
@@ -115,7 +117,7 @@ export async function searchFoods(
 
     return {
       fdcId: food.fdcId,
-      name: food.description,
+      name: usdaFoodName(food),
       brand: food.brandOwner || food.brandName || null,
       servingSizeG,
       caloriesPer100g: Math.round(energy * 10) / 10,

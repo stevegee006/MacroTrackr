@@ -18,6 +18,9 @@ const ROWS: { key: keyof MacroTotals; label: string; color: string }[] = [
  * (arrow up), close (80 to 90%) and under (below 80%) (arrow down). Empty
  * dashed cells were not logged.
  */
+/** "Sep" from a week label like "Sep 6". */
+const month = (label: string) => label.slice(0, 3);
+
 export function MacroGrid({ points }: { points: TrendPoint[] }) {
   const cols = `4.25rem repeat(${points.length}, minmax(0, 1fr))`;
   const dense = points.length > 10;
@@ -31,11 +34,21 @@ export function MacroGrid({ points }: { points: TrendPoint[] }) {
           <span
             key={p.key}
             role="columnheader"
-            className={`truncate text-center text-[10px] ${
+            className={`text-center text-[10px] leading-tight ${dense ? '' : 'truncate'} ${
               p.inProgress ? 'font-bold text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400'
             }`}
           >
-            {dense ? p.label.replace(/^\w{3} /, '') : p.label}
+            {dense ? (
+              // Week columns read "6, 13, 20…": the month sits above the first column of each month.
+              <>
+                <span className="block whitespace-nowrap">
+                  {i === 0 || month(points[i - 1].label) !== month(p.label) ? month(p.label) : ' '}
+                </span>
+                <span className="block">{p.label.replace(/^\w{3} /, '')}</span>
+              </>
+            ) : (
+              p.label
+            )}
           </span>
         ))}
 

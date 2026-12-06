@@ -1,7 +1,8 @@
 // Duplicate detection for the shared food table (used by the Admin
 // duplicate checker and by food creation, which reuses an exact match).
 //
-// Exact duplicates: same name and brand (case and spacing ignored), same
+// Exact duplicates: same name and brand (case and spacing ignored; for the
+// brand also "&" vs "and" and punctuation, see normalizeBrand), same
 // serving size and unit, and the same value for every per-100g nutrient
 // (a missing value only matches another missing value). Barcodes: two
 // different barcodes are never duplicates; a food without a barcode is a
@@ -49,6 +50,18 @@ export function normalizeFoodText(s: string | null | undefined): string {
   return (s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * A brand for comparing: "Kettle & Fire", "Kettle and Fire" and
+ * "KETTLE-AND-FIRE" all become "kettle and fire".
+ */
+export function normalizeBrand(s: string | null | undefined): string {
+  return normalizeFoodText(s)
+    .replace(/&/g, ' and ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** Floats compared to 3 decimal places so 0.1 + 0.2 still matches 0.3. */
 function num(v: number | null | undefined): string {
   return v == null ? '-' : String(Math.round(v * 1000) / 1000);
@@ -59,7 +72,7 @@ type ValueFields = Pick<DedupeFood, (typeof FOOD_NUTRIENT_FIELDS)[number]>;
 
 /** Name, brand and serving: equal for exact and near duplicates. */
 export function foodIdentityKey(f: IdentityFields): string {
-  return [normalizeFoodText(f.name), normalizeFoodText(f.brand), num(f.servingSizeG), normalizeFoodText(f.servingUnit)].join('|');
+  return [normalizeFoodText(f.name), normalizeBrand(f.brand), num(f.servingSizeG), normalizeFoodText(f.servingUnit)].join('|');
 }
 
 /** Every per-100g nutrient: equal only for exact duplicates. */

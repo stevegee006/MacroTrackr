@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Check, Flame, Share2, X } from 'lucide-react';
 import type { DailySummary, FoodLogEntry, MacroTotals, MealType, UserProfile } from '@macrotracker/shared';
 import { apiFetch } from '@/lib/api-client';
-import { todayString, addDays } from '@/lib/utils';
+import { todayString, addDays, parseDateLocal } from '@/lib/utils';
 import { isDateString, longDate } from '@/lib/dates';
 import { useActiveEnergyForDay, useHealthKit } from '@/hooks/useHealthKit';
 import type { MacroKey } from '@/components/dashboard/rings';
@@ -227,11 +227,10 @@ function Dashboard() {
           <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
             {isToday ? `Today · ${longDate(date)}` : longDate(date)}
           </p>
-          {greeting && (
-            <p className="mt-0.5 truncate text-sm text-gray-500 dark:text-gray-400">
-              {greeting.emoji} {greeting.message}
-            </p>
-          )}
+          {/* Always one line here, so the week strip doesn't jump between today and other days. */}
+          <p className="mt-0.5 truncate text-sm text-gray-500 dark:text-gray-400">
+            {greeting ? `${greeting.emoji} ${greeting.message}` : relativeDay(date, today)}
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
         {!isToday && (
@@ -309,7 +308,7 @@ function Dashboard() {
 
       <EditEntrySheet entry={editing} onClose={() => setEditing(null)} onDelete={remove} />
 
-      {activeMacro && s && totals && (
+      {s && totals && (
         <MacroBreakdownModal
           macro={activeMacro}
           entries={logs}
@@ -320,6 +319,15 @@ function Dashboard() {
       )}
     </div>
   );
+}
+
+/** "Yesterday", "3 days ago", "Tomorrow", "In 2 days" for a day that isn't today. */
+function relativeDay(date: string, today: string): string {
+  const days = Math.round((parseDateLocal(date).getTime() - parseDateLocal(today).getTime()) / 86_400_000);
+  if (days === 0) return '\u00a0'; // keeps the line's height
+  if (days === -1) return 'Yesterday';
+  if (days === 1) return 'Tomorrow';
+  return days < 0 ? `${-days} days ago` : `In ${days} days`;
 }
 
 /** Totals minus entries pending deletion on `date`. */

@@ -65,6 +65,7 @@ export function useTrackLogger() {
         message: `${label} added to ${MEAL_TYPE_LABELS[target.meal]}`,
         actionLabel: 'Undo',
         durationMs: UNDO_MS,
+        hold: health,
         onAction: () => {
           health.undo();
           void apiFetch(`/food-log/${entry.id}`, { method: 'DELETE' })

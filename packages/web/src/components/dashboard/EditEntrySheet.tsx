@@ -114,7 +114,7 @@ export function EditEntrySheet({
   const factor = form ? (num(form.servingSizeG) * num(form.servingQty)) / 100 : 0;
 
   return (
-    <Sheet open={entry !== null} onClose={onClose} label="Edit entry">
+    <Sheet open={entry !== null} onClose={onClose} label="Edit entry" title={shown ? foodLogEntryName(shown) : 'Edit entry'}>
       {shown && form && (
         <form
           className="space-y-4 pb-2"
@@ -123,10 +123,7 @@ export function EditEntrySheet({
             submit();
           }}
         >
-          <div>
-            <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">{foodLogEntryName(shown)}</h2>
-            {fi?.brand && <p className="text-sm text-gray-500 dark:text-gray-400">{fi.brand}</p>}
-          </div>
+          {fi?.brand && <p className="-mt-2 text-sm text-gray-500 dark:text-gray-400">{fi.brand}</p>}
 
           {!isQuick && (
             <div className="grid grid-cols-2 gap-2">

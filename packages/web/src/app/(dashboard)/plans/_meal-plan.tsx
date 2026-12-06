@@ -9,7 +9,8 @@ import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { MealieImportModal } from '@/components/meal-plan/MealieImportModal';
 import { Sheet } from '@/components/ui/Sheet';
-import type { MealPlan, MealPlanData, MealPlanMeal, UserSettings } from '@macrotracker/shared';
+import { AI_PROVIDERS } from '@/components/settings/AppSettings';
+import type { MacroPlan, MealPlan, MealPlanData, MealPlanMeal, UserSettings } from '@macrotracker/shared';
 import { MEAL_TYPE_LABELS } from '@macrotracker/shared';
 import { Trash2, Loader2, Pencil, X, RefreshCw, Plus, Minus, ChefHat } from 'lucide-react';
 
@@ -103,6 +104,25 @@ export default function MealPlanContent() {
     queryKey: ['settings'],
     queryFn: () => apiFetch<{ data: UserSettings }>('/users/me/settings'),
   });
+
+  const providerName = AI_PROVIDERS.find((p) => p.value === settings?.data.aiProvider)?.label;
+
+  // The active macro plan, to start the Manual Builder from your own targets.
+  const { data: macroPlans } = useQuery({
+    queryKey: ['macro-plans'],
+    queryFn: () => apiFetch<{ data: MacroPlan[] }>('/macro-plan'),
+  });
+  const activeMacroPlan = macroPlans?.data.find((p) => p.isActive) ?? null;
+
+  function openNewMealPlan() {
+    if (activeMacroPlan && !manualCalories && !manualProtein && !manualCarbs && !manualFat) {
+      setManualCalories(String(activeMacroPlan.targetCalories));
+      setManualProtein(String(activeMacroPlan.targetProteinG));
+      setManualCarbs(String(activeMacroPlan.targetCarbsG));
+      setManualFat(String(activeMacroPlan.targetFatG));
+    }
+    setCreating(true);
+  }
 
   const { data: plans, isLoading } = useQuery({
     queryKey: ['meal-plans'],
@@ -512,7 +532,7 @@ export default function MealPlanContent() {
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">Meal plans</h2>
-        <Button size="sm" onClick={() => setCreating(true)}>
+        <Button size="sm" onClick={openNewMealPlan}>
           <Plus className="mr-1 h-4 w-4" aria-hidden /> New meal plan
         </Button>
       </div>
@@ -522,7 +542,7 @@ export default function MealPlanContent() {
         onClose={() => setCreating(false)}
         label="New meal plan"
         size="tall"
-        header={<h2 className="pb-3 text-xl font-bold text-gray-900 dark:text-gray-100">New meal plan</h2>}
+        title="New meal plan"
       >
       <div className="space-y-4 pb-2">
       {/* Tab toggle */}
@@ -823,7 +843,8 @@ export default function MealPlanContent() {
         <Card className="space-y-4">
           <h2 className="font-semibold">Generate New Meal Plan</h2>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Creates a detailed meal plan using your active macro targets and OpenAI.
+            Creates a detailed meal plan from your active macro targets using{' '}
+            {providerName ? `your AI provider, ${providerName}` : 'your AI provider'}.
           </p>
 
           <div>

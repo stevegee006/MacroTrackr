@@ -162,6 +162,7 @@ export function ServingStep({ food: initialFood, lastServing, target, onMeal, on
           <span className="flex h-12 items-center rounded-2xl border border-gray-300 bg-white px-3 dark:border-gray-700 dark:bg-gray-900">
             <input
               inputMode="decimal"
+              aria-label="Amount in grams"
               value={gramsText}
               onChange={(e) => setGrams(e.target.value)}
               className="w-full min-w-0 bg-transparent text-lg font-bold text-gray-900 outline-none dark:text-gray-100"
@@ -177,7 +178,7 @@ export function ServingStep({ food: initialFood, lastServing, target, onMeal, on
             key={p.label}
             type="button"
             onClick={() => setQty(p.value)}
-            aria-label={`${p.value} servings`}
+            aria-label={`${p.value} serving${p.value === 1 ? '' : 's'}`}
             className={`h-11 min-w-[52px] rounded-full px-3 text-[15px] font-bold ${
               qty === p.value
                 ? 'bg-emerald-500 text-gray-950'

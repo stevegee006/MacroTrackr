@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { todayString } from '@/lib/utils';
+import { dateOnlyLabel } from '@/lib/dates';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
@@ -247,7 +248,7 @@ export function MeasurementsTab() {
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">
-                    {new Date(m.measuredAt).toLocaleDateString()}
+                    {dateOnlyLabel(m.measuredAt)}
                   </p>
                   <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-600 dark:text-gray-300">
                     {m.waist != null && <span>Waist: {displayVal(m.waist)}{unitLabel}</span>}
@@ -264,11 +265,13 @@ export function MeasurementsTab() {
                   )}
                 </div>
                 <button
+                  type="button"
                   onClick={() => deleteMutation.mutate(m.id)}
                   disabled={deleteMutation.isPending}
+                  aria-label={`Delete measurement from ${dateOnlyLabel(m.measuredAt)}`}
                   className="ml-1 flex h-11 w-11 shrink-0 items-center justify-center text-gray-600 hover:text-red-500 dark:text-gray-300 transition-colors"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-4 w-4" aria-hidden />
                 </button>
               </div>
             ))}

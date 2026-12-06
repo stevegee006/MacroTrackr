@@ -71,3 +71,17 @@ export function isDateString(value: string | null | undefined): value is string 
 export function logRedirectTarget(date: string | null): string {
   return isDateString(date) ? `/dashboard?date=${date}` : '/dashboard';
 }
+
+/**
+ * The calendar day of a date-only API value (a Postgres `date`, sent as
+ * "2026-11-22T00:00:00.000Z"). Read the date part as written: `new Date()`
+ * would shift it to the day before west of UTC.
+ */
+export function dateOnly(value: string | Date): string {
+  return typeof value === 'string' ? value.slice(0, 10) : value.toISOString().slice(0, 10);
+}
+
+/** "11/22/2026" style, in the device's locale, for a date-only API value. */
+export function dateOnlyLabel(value: string | Date): string {
+  return parseDateLocal(dateOnly(value)).toLocaleDateString();
+}

@@ -15,6 +15,20 @@ describe('createUndoWindow', () => {
     expect(w.settled).toBe(true);
   });
 
+  it('pauses while held and resumes with the time left', () => {
+    const commit = vi.fn();
+    const w = createUndoWindow(commit, 5000);
+    vi.advanceTimersByTime(3000);
+    w.pause();
+    vi.advanceTimersByTime(10000);
+    expect(commit).not.toHaveBeenCalled();
+    w.resume();
+    vi.advanceTimersByTime(1999);
+    expect(commit).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(commit).toHaveBeenCalledOnce();
+  });
+
   it('never commits once undone', () => {
     const commit = vi.fn();
     const w = createUndoWindow(commit, 5000);

@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { UserSettings } from '@macrotracker/shared';
 import {
   Activity,
   BookOpen,
@@ -21,9 +22,9 @@ import { useTheme } from '@/providers/ThemeProvider';
 import { useHealthKit } from '@/hooks/useHealthKit';
 import { useAppServerHost } from '@/lib/server';
 import { Sheet } from '@/components/ui/Sheet';
-import { Row, RowGroup, SheetTitle } from '@/components/ui/RowGroup';
+import { Row, RowGroup } from '@/components/ui/RowGroup';
 import { SecurityTab } from '@/components/settings/SecuritySettings';
-import { SettingsTab } from '@/components/settings/AppSettings';
+import { AI_PROVIDERS, SettingsTab } from '@/components/settings/AppSettings';
 import { ExportCard, FEEDBACK_URL, restartTutorial } from '@/components/settings/DataCards';
 import { AppleHealthCard } from '@/components/health/AppleHealthCard';
 import { BackLink, SwipeBack } from '@/components/layout/SwipeBack';
@@ -48,6 +49,22 @@ export default function SettingsPage() {
   const serverHost = useAppServerHost();
   const queryClient = useQueryClient();
   const [panel, setPanel] = useState<Panel | null>(null);
+
+  // Current values on the rows, e.g. "Anthropic", "Imperial · Denver".
+  const { data: settingsRes } = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => apiFetch<{ data: UserSettings }>('/users/me/settings'),
+  });
+  const settings = settingsRes?.data;
+  const providerName = AI_PROVIDERS.find((p) => p.value === settings?.aiProvider)?.label;
+  const unitsValue = settings
+    ? [
+        settings.preferredUnits === 'IMPERIAL' ? 'Imperial' : 'Metric',
+        settings.timezone ? settings.timezone.split('/').pop()!.replace(/_/g, ' ') : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : undefined;
 
   const darkMode = useMutation({
     mutationFn: (dark: boolean) => apiFetch('/users/me/settings', { method: 'PUT', body: JSON.stringify({ darkMode: dark }) }),
@@ -75,8 +92,8 @@ export default function SettingsPage() {
 
       <RowGroup title="Account">
         <Row icon={<Shield className={ICON} />} label="Security" note="Password and sign-in methods" onClick={() => setPanel('security')} />
-        <Row icon={<Sparkles className={ICON} />} label="AI provider and keys" onClick={() => setPanel('ai')} />
-        <Row icon={<Ruler className={ICON} />} label="Units and timezone" onClick={() => setPanel('units')} />
+        <Row icon={<Sparkles className={ICON} />} label="AI provider and keys" value={providerName} onClick={() => setPanel('ai')} />
+        <Row icon={<Ruler className={ICON} />} label="Units and timezone" value={unitsValue} onClick={() => setPanel('units')} />
         <Row
           icon={<Moon className={ICON} />}
           label="Dark mode"
@@ -105,8 +122,7 @@ export default function SettingsPage() {
         open={panel != null}
         onClose={() => setPanel(null)}
         label={panel ? PANEL_TITLES[panel] : 'Settings'}
-        header={<SheetTitle>{panel ? PANEL_TITLES[panel] : ''}</SheetTitle>}
-        size="tall"
+        title={panel ? PANEL_TITLES[panel] : ''}
       >
         <div className="pb-2">
           {panel === 'security' && <SecurityTab />}

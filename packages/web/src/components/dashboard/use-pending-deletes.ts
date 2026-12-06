@@ -50,6 +50,7 @@ export function usePendingDeletes() {
         message: `Removed ${label}`,
         actionLabel: 'Undo',
         durationMs: UNDO_MS,
+        hold: window,
         onAction: () => {
           if (window.undo()) {
             pending.current.delete(entry.id);

@@ -109,6 +109,7 @@ export function NestedRings({
               key={s.key}
               type="button"
               onClick={() => onOpen?.(s.key)}
+              aria-label={`${s.label}: ${Math.round(s.eaten)} of ${Math.round(s.target)} grams. Show breakdown by meal.`}
               className="flex min-h-[48px] flex-col items-center justify-center rounded-xl transition-colors hover:bg-gray-100 active:scale-95 dark:hover:bg-gray-800"
             >
               <span className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: s.color }}>

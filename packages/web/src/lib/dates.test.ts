@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, isDateString, logRedirectTarget, monthGrid, monthStart, weekDays, weekStart } from './dates';
+import { addMonths, dateOnly, dateOnlyLabel, isDateString, logRedirectTarget, monthGrid, monthStart, weekDays, weekStart } from './dates';
 
 describe('weekStart / weekDays', () => {
   it('starts weeks on Sunday', () => {
@@ -59,5 +59,13 @@ describe('logRedirectTarget (/log -> /dashboard)', () => {
   it('drops a missing or bad date', () => {
     expect(logRedirectTarget(null)).toBe('/dashboard');
     expect(logRedirectTarget('yesterday')).toBe('/dashboard');
+  });
+});
+
+describe('dateOnly', () => {
+  it('keeps the stored calendar day, even on the 1st west of UTC', () => {
+    expect(dateOnly('2026-11-01T00:00:00.000Z')).toBe('2026-11-01');
+    expect(dateOnly(new Date('2026-11-01T00:00:00.000Z'))).toBe('2026-11-01');
+    expect(dateOnlyLabel('2026-11-01T00:00:00.000Z')).toBe(new Date(2026, 10, 1).toLocaleDateString());
   });
 });

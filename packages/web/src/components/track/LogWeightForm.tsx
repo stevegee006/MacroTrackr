@@ -4,15 +4,18 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
+import { todayString } from '@/lib/utils';
+import { TRACK_FIELD, TRACK_LABEL } from './styles';
 import { useToast } from '@/providers/ToastProvider';
-import { dayLabel } from './ContextChip';
 import type { UserSettings } from '@macrotracker/shared';
 
 const LB_PER_KG = 2.20462;
 
-/** Writes a measurement record (weight only) for the chip's date. */
-export function LogWeightForm({ date, onBack, onDone }: { date: string; onBack: () => void; onDone: () => void }) {
+/** Writes a measurement record (weight only). Starts on the Track sheet's day; the date field changes it. */
+export function LogWeightForm({ date: initialDate, onBack, onDone }: { date: string; onBack: () => void; onDone: () => void }) {
   const [value, setValue] = useState('');
+  const [date, setDate] = useState(initialDate);
+  const today = todayString();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { data: settings } = useQuery({
@@ -22,7 +25,7 @@ export function LogWeightForm({ date, onBack, onDone }: { date: string; onBack: 
   const imperial = settings?.data?.preferredUnits === 'IMPERIAL';
   const unit = imperial ? 'lbs' : 'kg';
   const n = parseFloat(value);
-  const valid = Number.isFinite(n) && n > 0 && n < (imperial ? 1100 : 500);
+  const valid = Number.isFinite(n) && n > 0 && n < (imperial ? 1100 : 500) && !!date && date <= today;
 
   const save = useMutation({
     mutationFn: () =>
@@ -59,23 +62,33 @@ export function LogWeightForm({ date, onBack, onDone }: { date: string; onBack: 
       </button>
       <div>
         <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">Log weight</h3>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          For {dayLabel(date).toLowerCase() === 'today' ? 'today' : dayLabel(date)}. Shows up in Trends and your profile.
-        </p>
+        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Shows up in Trends and your profile.</p>
       </div>
-      <label className="block">
-        <span className="mb-1.5 block text-sm font-semibold text-gray-600 dark:text-gray-300">Weight</span>
-        <span className="flex h-12 items-center rounded-2xl border border-gray-300 bg-white px-3 dark:border-gray-700 dark:bg-gray-900">
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block">
+          <span className="mb-1.5 block text-sm font-semibold text-gray-600 dark:text-gray-300">Weight</span>
+          <span className="flex h-12 items-center rounded-2xl border border-gray-300 bg-white px-3 dark:border-gray-700 dark:bg-gray-900">
+            <input
+              inputMode="decimal"
+              autoFocus
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              className="w-full min-w-0 bg-transparent text-lg font-bold text-gray-900 outline-none dark:text-gray-100"
+            />
+            <span className="text-gray-500">{unit}</span>
+          </span>
+        </label>
+        <label className="block">
+          <span className={TRACK_LABEL}>Date</span>
           <input
-            inputMode="decimal"
-            autoFocus
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            className="w-full min-w-0 bg-transparent text-lg font-bold text-gray-900 outline-none dark:text-gray-100"
+            type="date"
+            value={date}
+            max={today}
+            onChange={(e) => setDate(e.target.value)}
+            className={`${TRACK_FIELD} appearance-none [-webkit-appearance:none] [&::-webkit-date-and-time-value]:text-left`}
           />
-          <span className="text-gray-500">{unit}</span>
-        </span>
-      </label>
+        </label>
+      </div>
       <button
         type="submit"
         disabled={!valid || save.isPending}

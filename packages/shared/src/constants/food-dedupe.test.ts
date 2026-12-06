@@ -3,6 +3,7 @@ import {
   barcodesCompatible,
   findDuplicateGroups,
   isExactFoodMatch,
+  normalizeBrand,
   normalizeFoodText,
   pickKeeper,
   type DedupeFood,
@@ -36,6 +37,20 @@ describe('normalizeFoodText', () => {
   it('ignores case and extra spaces', () => {
     expect(normalizeFoodText('  Chicken   RICE bowl ')).toBe('chicken rice bowl');
     expect(normalizeFoodText(null)).toBe('');
+  });
+});
+
+describe('normalizeBrand', () => {
+  it('treats & as and and ignores punctuation', () => {
+    expect(normalizeBrand('Kettle & Fire')).toBe('kettle and fire');
+    expect(normalizeBrand('Kettle and Fire')).toBe('kettle and fire');
+    expect(normalizeBrand('KETTLE-AND-FIRE.')).toBe('kettle and fire');
+    expect(normalizeBrand("Bill Bailey's")).toBe('bill bailey s');
+  });
+  it('makes brand spellings exact duplicates', () => {
+    const a = food({ name: 'Classic Beef Bone Broth', brand: 'Kettle & Fire' });
+    const b = food({ name: 'Classic Beef Bone Broth', brand: 'Kettle and Fire' });
+    expect(findDuplicateGroups([a, b]).exact).toHaveLength(1);
   });
 });
 

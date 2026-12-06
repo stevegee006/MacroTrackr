@@ -8,17 +8,34 @@ export function LineChart({
   label,
   color,
   unit,
+  emptyText = 'No data yet',
+  emptyAction,
 }: {
   data: { date: string; value: number }[];
   label: string;
   color: string;
   unit: string;
+  /** Shown when there's nothing in the range (e.g. "No weigh-ins in the last 7 days"). */
+  emptyText?: string;
+  /** A button under emptyText (e.g. Log weight). */
+  emptyAction?: { label: string; onClick: () => void };
 }) {
   if (data.length === 0) {
     return (
       <Card>
         <p className="text-sm font-semibold mb-2 text-gray-800 dark:text-gray-100">{label}</p>
-        <p className="text-xs text-gray-400 dark:text-gray-500 py-6 text-center">No data yet</p>
+        <div className="flex flex-col items-center gap-1 py-4 text-center">
+          <p className="text-sm text-gray-600 dark:text-gray-300">{emptyText}</p>
+          {emptyAction && (
+            <button
+              type="button"
+              onClick={emptyAction.onClick}
+              className="min-h-[44px] px-3 text-sm font-semibold text-emerald-700 dark:text-emerald-400"
+            >
+              {emptyAction.label}
+            </button>
+          )}
+        </div>
       </Card>
     );
   }

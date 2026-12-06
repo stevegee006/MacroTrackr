@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ChevronLeft, FileText, Pencil, Scale, ScanBarcode, Search, Sparkles, X, Zap } from 'lucide-react';
+import { ChevronLeft, FileText, Pencil, Scale, ScanBarcode, Search, Sparkles, Zap } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { importExternalFood, type ExternalFood } from '@/lib/external-food';
 import { useTrackLogger, type LogTarget } from '@/lib/use-track-logger';
 import { Spinner } from '@/components/ui/Spinner';
+import { SheetClose, useSheetEscape } from '@/components/ui/Sheet';
 import { BarcodeScanner } from '@/components/scanner/BarcodeScanner';
 import { LabelScanner } from '@/components/scanner/LabelScanner';
 import { ManualFoodForm } from '@/components/food/ManualFoodForm';
@@ -115,6 +116,19 @@ export function TrackContent({
   }, [prefetched]);
 
   const home = () => setView({ name: 'home' });
+
+  // Escape matches Back: closes the date/meal picker, then steps back a
+  // screen; only on the main list does it close the sheet.
+  useSheetEscape(() => {
+    if (pickerOpen) {
+      setPickerOpen(false);
+      return true;
+    }
+    if (view.name === 'home') return false;
+    if (view.name === 'serving') setView(view.from === 'home' ? { name: 'home' } : { name: view.from });
+    else home();
+    return true;
+  });
   const openServing = (food: FoodItem, last: LastServing | null, from: 'home' | TrackMethod = 'home') =>
     setView({ name: 'serving', food, last, from });
 
@@ -123,20 +137,14 @@ export function TrackContent({
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-[28px] font-bold leading-tight text-gray-900 dark:text-gray-100">Track</h2>
         <div className="flex items-center gap-1">
-          <ContextChip date={date} meal={meal} open={pickerOpen} onToggle={() => setPickerOpen((o) => !o)} />
-          {onClose && (
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="hidden h-11 w-11 items-center justify-center rounded-full text-gray-500 hover:bg-gray-200 sm:flex dark:hover:bg-gray-800"
-            >
-              <X className="h-5 w-5" />
-            </button>
+          {/* Weight has its own date field and no meal. */}
+          {view.name !== 'weight' && (
+            <ContextChip date={date} meal={meal} open={pickerOpen} onToggle={() => setPickerOpen((o) => !o)} />
           )}
+          {onClose && <SheetClose onClose={onClose} />}
         </div>
       </div>
-      {pickerOpen && (
+      {pickerOpen && view.name !== 'weight' && (
         <ContextPicker
           date={date}
           meal={meal}

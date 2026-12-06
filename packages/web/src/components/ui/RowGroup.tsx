@@ -34,7 +34,11 @@ export function Row({ label, value, note, icon, href, onClick, trailing, tone = 
   const body = (
     <>
       <span className="flex min-w-0 items-center gap-3">
-        {icon && <span className="shrink-0 text-gray-600 dark:text-gray-300">{icon}</span>}
+        {icon && (
+          <span className="shrink-0 text-gray-600 dark:text-gray-300" aria-hidden>
+            {icon}
+          </span>
+        )}
         <span className="min-w-0">
           <span className={`block text-[15px] ${tone === 'danger' ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-gray-100'}`}>
             {label}
@@ -51,18 +55,16 @@ export function Row({ label, value, note, icon, href, onClick, trailing, tone = 
       {trailing ?? <ChevronRight className="h-5 w-5 shrink-0 text-gray-400 dark:text-gray-500" aria-hidden />}
     </>
   );
+  // Named outright: some screen readers announced these rows as just "button".
+  const name = [label, value, note].filter(Boolean).join(', ');
   if (trailing) return <div className={ROW_CLASS.replace(' hover:bg-gray-50 dark:hover:bg-gray-800/70', '')}>{body}</div>;
   return href ? (
-    <Link href={href} className={ROW_CLASS}>
+    <Link href={href} className={ROW_CLASS} aria-label={name}>
       {body}
     </Link>
   ) : (
-    <button type="button" onClick={onClick} className={ROW_CLASS}>
+    <button type="button" onClick={onClick} className={ROW_CLASS} aria-label={name}>
       {body}
     </button>
   );
-}
-
-export function SheetTitle({ children }: { children: ReactNode }) {
-  return <h2 className="pb-3 text-xl font-bold text-gray-900 dark:text-gray-100">{children}</h2>;
 }

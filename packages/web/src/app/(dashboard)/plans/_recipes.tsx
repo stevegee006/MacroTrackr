@@ -122,9 +122,7 @@ export default function RecipesContent() {
         onClose={() => setEditing(null)}
         label={editing === 'new' ? 'New recipe' : 'Edit recipe'}
         size="tall"
-        header={
-          <h2 className="pb-3 text-xl font-bold text-gray-900 dark:text-gray-100">{editing === 'new' ? 'New recipe' : 'Edit recipe'}</h2>
-        }
+        title={editing === 'new' ? 'New recipe' : 'Edit recipe'}
       >
         {editing != null && (
           <RecipeEditor

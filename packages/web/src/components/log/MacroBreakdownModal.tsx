@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Sheet } from '@/components/ui/Sheet';
 import type { FoodLogEntry, MacroTotals } from '@macrotracker/shared';
 import { MEAL_TYPES, MEAL_TYPE_LABELS, foodLogEntryName } from '@macrotracker/shared';
 import type { MacroKey } from '@/components/dashboard/rings';
@@ -26,7 +26,8 @@ const TOTALS_KEY: Record<MacroKey, keyof MacroTotals> = {
 };
 
 interface MacroBreakdownModalProps {
-  macro: MacroKey;
+  /** null: closed. */
+  macro: MacroKey | null;
   entries: FoodLogEntry[];
   totals: MacroTotals;
   targets: MacroTotals;
@@ -67,8 +68,13 @@ function EntryRow({ entry, config, totalValue, maxEntryValue }: {
   );
 }
 
-export function MacroBreakdownModal({ macro, entries, totals, targets, onClose }: MacroBreakdownModalProps) {
+/** One macro by meal or by size, in a sheet (Escape, a tap outside or the X close it). */
+export function MacroBreakdownModal({ macro: openMacro, entries, totals, targets, onClose }: MacroBreakdownModalProps) {
   const [sortMode, setSortMode] = useState<SortMode>('meal');
+  // Keep showing the last macro while the sheet slides away.
+  const [lastMacro, setLastMacro] = useState<MacroKey>(openMacro ?? 'calories');
+  if (openMacro && openMacro !== lastMacro) setLastMacro(openMacro);
+  const macro = openMacro ?? lastMacro;
   const config = MACRO_CONFIG[macro];
   const totalValue = totals[TOTALS_KEY[macro]];
   const targetValue = targets[TOTALS_KEY[macro]];
@@ -89,32 +95,23 @@ export function MacroBreakdownModal({ macro, entries, totals, targets, onClose }
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
-      <div
-        className="w-full max-w-lg rounded-xl bg-white shadow-xl dark:bg-gray-900 max-h-[80vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-700 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full" style={{ backgroundColor: config.color }} />
-            <h2 className="text-lg font-semibold">{config.label}</h2>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-gray-500 dark:text-gray-400">
-              {Math.round(totalValue)} / {Math.round(targetValue)} {config.unit}
-            </span>
-            <button
-              onClick={onClose}
-              className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-
+    <Sheet
+      open={openMacro != null}
+      onClose={onClose}
+      label={`${config.label} breakdown`}
+      title={
+        <span className="flex items-center gap-2">
+          <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: config.color }} aria-hidden />
+          {config.label}
+          <span className="text-sm font-normal text-gray-600 dark:text-gray-300">
+            {Math.round(totalValue)} / {Math.round(targetValue)} {config.unit}
+          </span>
+        </span>
+      }
+    >
+      <div className="flex flex-col pb-2">
         {/* Sort toggle */}
-        <div className="flex items-center gap-1 px-4 pt-3 pb-2">
+        <div className="flex items-center gap-1 pb-2">
           <span className="text-xs text-gray-500 dark:text-gray-400 mr-1">Sort:</span>
           <div className="flex rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5">
             {(['meal', 'total'] as const).map((mode) => (
@@ -122,7 +119,8 @@ export function MacroBreakdownModal({ macro, entries, totals, targets, onClose }
                 key={mode}
                 type="button"
                 onClick={() => setSortMode(mode)}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                aria-pressed={sortMode === mode}
+                className={`min-h-[36px] rounded-md px-3 text-xs font-medium transition-colors ${
                   sortMode === mode
                     ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm'
                     : 'text-gray-500 dark:text-gray-400'
@@ -135,10 +133,10 @@ export function MacroBreakdownModal({ macro, entries, totals, targets, onClose }
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
+        <div className="space-y-4 py-3">
           {entries.length === 0 ? (
             <p className="text-center text-sm text-gray-500 dark:text-gray-400 py-6">
-              No food logged yet today.
+              Nothing logged on this day yet.
             </p>
           ) : sortMode === 'meal' ? (
             grouped.map(({ mealType, entries: mealEntries }) => (
@@ -162,6 +160,6 @@ export function MacroBreakdownModal({ macro, entries, totals, targets, onClose }
           )}
         </div>
       </div>
-    </div>
+    </Sheet>
   );
 }

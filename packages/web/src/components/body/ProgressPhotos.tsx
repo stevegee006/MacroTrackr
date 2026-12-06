@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { todayString } from '@/lib/utils';
+import { dateOnlyLabel } from '@/lib/dates';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
@@ -67,7 +68,7 @@ function PhotoCard({ photo, onDelete, onView }: { photo: ProgressPhotoMeta; onDe
         )}
       </button>
       <div className="p-2">
-        <p className="text-xs font-medium">{new Date(photo.takenAt).toLocaleDateString()}</p>
+        <p className="text-xs font-medium">{dateOnlyLabel(photo.takenAt)}</p>
         {photo.notes && (
           <p className="text-xs text-gray-600 dark:text-gray-300 truncate">{photo.notes}</p>
         )}
@@ -286,7 +287,7 @@ export function PhotosTab() {
               className="max-h-[80vh] w-auto rounded-lg object-contain"
             />
             <div className="mt-3 text-center text-sm text-white/80">
-              <p className="font-medium">{new Date(lightbox.photo.takenAt).toLocaleDateString()}</p>
+              <p className="font-medium">{dateOnlyLabel(lightbox.photo.takenAt)}</p>
               {lightbox.photo.notes && <p className="text-white/60">{lightbox.photo.notes}</p>}
             </div>
           </div>

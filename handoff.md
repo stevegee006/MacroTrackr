@@ -383,9 +383,14 @@ and `process.exit(1)` **at import time** if anything is missing.
 | `USDA_FDC_API_KEY` | no | Actively used by the external food search. Admin can also set it via `AppConfig` |
 
 `DATA_DIR` (progress photos) is read straight from `process.env` in
-`progress-photo.service.ts` with a `'./data'` fallback. A typo silently writes
-progress photos to a relative directory lost on container restart unless
-volume-mounted.
+`progress-photo.service.ts` with a `'./data'` fallback, relative to the
+process's working directory. In the image the entrypoint `cd /app`s before
+starting node, so the default is **`/app/data`**; the dev override runs from
+`packages/api`, where it would be `packages/api/data`. `docker-compose.yml`
+and the README example therefore set `DATA_DIR: /app/data` and mount the
+`api_data` volume there; the live Portainer stack mounts `photo_data:/app/data`
+(correct, leave it). Without a volume at that path photos are lost when the
+container is recreated. See #71.
 
 Frontend uses `NEXT_PUBLIC_API_URL`.
 
@@ -1219,6 +1224,25 @@ Ordered roughly by damage-per-effort of ignoring them.
     around the + on the translucent bar (it showed black in dark mode).
     `html { scrollbar-gutter: stable; }` stops pages shifting sideways on
     desktop when one tab scrolls and another doesn't.
+
+71. **Progress photos live in `/app/data`, not `/app/packages/api/data`.**
+    The entrypoint runs migrations from `packages/api` but `cd /app`s again
+    before `exec node`, so `./data` resolves to `/app/data`. 7aa68e5 mounted
+    the volume at the wrong path from reading only the first `cd`; bb57e15
+    fixed it and set `DATA_DIR` explicitly. Check the last `cd` before
+    `exec`, or set `DATA_DIR`, before moving a volume.
+
+72. **README screenshots: demo data only.** The repo is public. The
+    pictures in `docs/screenshots/` come from a throwaway account ("Alex",
+    three weeks of made-up meals and weigh-ins) on a local test stack, never
+    the live server. To retake them: throwaway Postgres and Redis containers,
+    `prisma migrate deploy`, API via tsx, seed through the API (it
+    rate-limits, so retry on 429), web dev server, then headless Chrome over
+    the DevTools protocol at 390 x 844, 2x: put the refresh token and
+    `macrotrackr-tutorial-complete` in localStorage, and hide `nextjs-portal`
+    (the dev badge). `PUT /users/me/profile` with `weightKg` also creates a
+    weigh-in for today, so leave weight out of the seeded profile or the
+    weight chart gets a spike.
 ---
 
 ## Recent work log (this session)
@@ -1368,6 +1392,18 @@ because the *reasons* are not in the diffs — the what is in `git log`.
   shipped unverified (#60).
 - **TestFlight** — build 1.0 (1) uploaded 2026-12-04, internal group
   "MacroTrackr Test", installed and working on the author's iPhone.
+
+### Session 9 — docs and photo volume (2026-12-05)
+
+- **README rewritten** (9cd6e6b): iOS app section (one app for every
+  server, Mac build steps), current features (Track sheet, calendar,
+  recipes, Mealie, Apple Health, OIDC/SAML, admin ingest), updated stack,
+  diagram, structure, commands, models and CI tags, and six demo-account
+  screenshots in `docs/screenshots/` (#72). No domain or Team ID in it.
+- **MIT `LICENSE` added** (7aa68e5); the README already claimed MIT.
+- **Photo volume** in `docker-compose.yml` and the README example: `api_data`
+  at `/app/data` with `DATA_DIR: /app/data` (7aa68e5, path fixed in
+  bb57e15, #71). The live stack already had `photo_data:/app/data`.
 
 ---
 

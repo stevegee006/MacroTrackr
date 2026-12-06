@@ -1243,6 +1243,17 @@ Ordered roughly by damage-per-effort of ignoring them.
     (the dev badge). `PUT /users/me/profile` with `weightKg` also creates a
     weigh-in for today, so leave weight out of the seeded profile or the
     weight chart gets a spike.
+73. **iOS: a full page load anywhere but `/` used to be a black screen.**
+    Capacitor's iOS file server (`CapacitorRouter`) answers every path
+    with no file extension with the root `index.html`. It does not look
+    for `dashboard/index.html`. Client-side navigation never notices, but a
+    full load does: the resume reload in `app-lifecycle.ts`, or Capacitor
+    reloading after iOS kills the web view. The root page rendered while
+    the router believed it was at `/dashboard/`, so its redirect went
+    nowhere: splash, then black (Build 12). `app/page.tsx` now reloads at
+    `/?resume=<path>` and returns there once signed in. Testing the export
+    with a normal static server hides this; serve every extensionless path
+    as `/index.html` to reproduce it.
 ---
 
 ## Recent work log (this session)

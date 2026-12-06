@@ -121,11 +121,12 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       API_BASE_URL: ${API_BASE_URL:-http://localhost:4000}
       API_PORT: 4000
+      DATA_DIR: /app/data
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       USDA_FDC_API_KEY: ${USDA_FDC_API_KEY:-}
     volumes:
-      - api_data:/app/packages/api/data   # progress photos
+      - api_data:/app/data   # progress photos
     ports:
       - "${API_PORT:-4000}:4000"
 

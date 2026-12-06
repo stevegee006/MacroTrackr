@@ -5,7 +5,8 @@ import type { MacroTotals } from '@macrotracker/shared';
 import { useTheme } from '@/providers/ThemeProvider';
 import { centerText, OVER_COLOR, ringLayout, ringProgress, ringSpecs, type MacroKey } from './rings';
 
-const SIZE = 184;
+// Big enough that the centre text clears the inner (fat) ring.
+const SIZE = 208;
 
 /**
  * Concentric rings (calories outside, then protein, carbs, fat) with the
@@ -81,7 +82,7 @@ export function NestedRings({
         </svg>
         <span className="absolute inset-0 flex flex-col items-center justify-center">
           <span
-            className={`text-[26px] font-bold leading-none tabular-nums ${
+            className={`text-2xl font-bold leading-none tabular-nums ${
               center.over ? 'text-red-500' : 'text-gray-900 dark:text-gray-100'
             }`}
           >

@@ -39,7 +39,7 @@ type DedupeRow = DedupeFood & { imageUrl: string | null; source: string };
 
 async function loadFoods(fastify: FastifyInstance, ids?: string[]): Promise<DedupeRow[]> {
   const rows = await fastify.prisma.foodItem.findMany({
-    where: ids ? { id: { in: ids } } : undefined,
+    where: ids ? { id: { in: ids }, ownerId: null } : { ownerId: null },
     select: FOOD_SELECT,
   });
   return rows.map(({ _count, ...f }) => ({ ...f, logCount: _count.foodLogs, favoriteCount: _count.favorites }));
@@ -105,6 +105,12 @@ export async function mergeDuplicates(fastify: FastifyInstance, input: MergeDupl
       });
       logsMoved += logs.count;
 
+      // Recipes that used a copy now use the kept food.
+      await tx.recipeIngredient.updateMany({
+        where: { foodItemId: { in: removeIds } },
+        data: { foodItemId: keep.id },
+      });
+
       // A user who starred a copy keeps a star on the kept food.
       const favs = await tx.favoriteFood.findMany({ where: { foodItemId: { in: removeIds } } });
       const users = [...new Set(favs.map((f) => f.userId))];
@@ -150,6 +156,7 @@ export async function findExactFood(
     where: {
       name: { equals: data.name.trim(), mode: 'insensitive' },
       servingSizeG: data.servingSizeG,
+      ownerId: null,
     },
     orderBy: { createdAt: 'asc' },
     take: 20,

@@ -16,6 +16,7 @@ export function mapFoodItemRow(r: any) {
     sodiumPer100g: r.sodium_per_100g,
     imageUrl: r.image_url,
     source: r.source,
+    ownerId: r.owner_id,
     offProductJson: r.off_product_json,
     createdAt: r.created_at,
     updatedAt: r.updated_at,

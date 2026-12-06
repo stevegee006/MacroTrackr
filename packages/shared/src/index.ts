@@ -6,6 +6,7 @@ export type * from './types/macro-plan.js';
 export type * from './types/meal-plan.js';
 export type * from './types/api.js';
 export type * from './types/sso.js';
+export type * from './types/recipe.js';
 
 // Constants
 export * from './constants/activity-levels.js';
@@ -15,6 +16,7 @@ export * from './constants/meals.js';
 export * from './constants/food-log.js';
 export * from './constants/adherence.js';
 export * from './constants/food-dedupe.js';
+export * from './constants/recipe.js';
 
 // Validation schemas
 export * from './validation/user.schema.js';
@@ -23,3 +25,4 @@ export * from './validation/food-log.schema.js';
 export * from './validation/macro-plan.schema.js';
 export * from './validation/meal-plan.schema.js';
 export * from './validation/sso.schema.js';
+export * from './validation/recipe.schema.js';

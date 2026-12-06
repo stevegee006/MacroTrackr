@@ -32,6 +32,8 @@ model User {
   progressPhotos   ProgressPhoto[]
   favoriteFoods    FavoriteFood[]
   dailyTargets     DailyTarget[]
+  recipes          Recipe[]
+  ownedFoods       FoodItem[]   @relation("OwnedFoods")
 
   @@map("users")
 }
@@ -203,14 +205,20 @@ model FoodItem {
   sodiumPer100g   Float?     @map("sodium_per_100g")
   imageUrl        String?    @map("image_url") @db.Text
   source          FoodSource @default(OPENFOODFACTS)
+  // Set for a private food (a recipe): only its owner sees it in search.
+  ownerId         String?    @map("owner_id") @db.Uuid
   offProductJson  Json?      @map("off_product_json")
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
 
   foodLogs  FoodLog[]
   favorites FavoriteFood[]
+  owner     User?              @relation("OwnedFoods", fields: [ownerId], references: [id], onDelete: Cascade)
+  recipe    Recipe?
+  usedIn    RecipeIngredient[]
 
   @@index([barcode])
+  @@index([ownerId])
   @@index([name])
   @@map("food_items")
 }
@@ -222,6 +230,7 @@ enum FoodSource {
   AI_ESTIMATE
   USDA
   AI_INGEST
+  RECIPE
 }
 
 // ─── Food Log ────────────────────────────────────────────────────
@@ -368,4 +377,39 @@ model DailyTarget {
 
   @@id([userId, date])
   @@map("daily_targets")
+}
+
+// A user's recipe. Its macros live on a private FoodItem (source RECIPE,
+// owner = the user) so it logs, searches and favorites like any food.
+model Recipe {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  foodItemId String   @unique @map("food_item_id") @db.Uuid
+  name       String   @db.VarChar(255)
+  servings   Float
+  notes      String?  @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  foodItem    FoodItem           @relation(fields: [foodItemId], references: [id], onDelete: Cascade)
+  ingredients RecipeIngredient[]
+
+  @@index([userId])
+  @@map("recipes")
+}
+
+model RecipeIngredient {
+  id         String @id @default(uuid()) @db.Uuid
+  recipeId   String @map("recipe_id") @db.Uuid
+  foodItemId String @map("food_item_id") @db.Uuid
+  grams      Float
+  position   Int
+
+  recipe   Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  foodItem FoodItem @relation(fields: [foodItemId], references: [id], onDelete: Cascade)
+
+  @@index([recipeId])
+  @@index([foodItemId])
+  @@map("recipe_ingredients")
 }

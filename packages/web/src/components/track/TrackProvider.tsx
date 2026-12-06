@@ -7,12 +7,14 @@ import { todayString } from '@/lib/utils';
 import { Sheet, SAFE_BOTTOM_PAD } from '@/components/ui/Sheet';
 import { TrackContent, type TrackStartView } from './TrackContent';
 import { SheetFooterContext } from './SheetFooter';
-import { defaultMealForTime, type MealType, type UserSettings } from '@macrotracker/shared';
+import { defaultMealForTime, type FoodItem, type MealType, type UserSettings } from '@macrotracker/shared';
 
 export interface TrackOptions {
   date?: string;
   meal?: MealType;
   view?: TrackStartView;
+  /** Open on this food's serving step (e.g. Log on a recipe). */
+  food?: FoodItem;
 }
 
 interface TrackContextValue {
@@ -62,7 +64,12 @@ export function TrackProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   // Bumped on each open so the sheet content starts fresh every time.
   const [session, setSession] = useState(0);
-  const [start, setStart] = useState<Required<TrackOptions>>({ date: todayString(), meal: 'BREAKFAST', view: 'home' });
+  const [start, setStart] = useState<Required<Omit<TrackOptions, 'food'>> & { food: FoodItem | null }>({
+    date: todayString(),
+    meal: 'BREAKFAST',
+    view: 'home',
+    food: null,
+  });
   const [viewedDate, setViewedDate] = useState<string | null>(null);
   const defaultMeal = useDefaultMeal();
 
@@ -72,6 +79,7 @@ export function TrackProvider({ children }: { children: ReactNode }) {
         date: opts.date ?? viewedDate ?? todayString(),
         meal: opts.meal ?? defaultMeal(),
         view: opts.view ?? 'home',
+        food: opts.food ?? null,
       });
       setSession((s) => s + 1);
       setOpen(true);
@@ -94,6 +102,7 @@ export function TrackProvider({ children }: { children: ReactNode }) {
           initialDate={start.date}
           initialMeal={start.meal}
           initialView={start.view}
+          initialFood={start.food}
           autoFocusSearch={isDesktopPointer()}
           onClose={closeTrack}
         >

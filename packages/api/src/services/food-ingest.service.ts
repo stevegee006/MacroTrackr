@@ -326,6 +326,7 @@ export async function bulkImportFoods(
     // Dedupe by case-insensitive name + brand match
     const existing = await fastify.prisma.foodItem.findFirst({
       where: {
+        ownerId: null,
         name: { equals: item.name, mode: 'insensitive' },
         brand: item.brand
           ? { equals: item.brand, mode: 'insensitive' }

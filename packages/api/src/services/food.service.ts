@@ -5,10 +5,11 @@ import { lookupBarcode, searchProducts as offSearchProducts, type OffSearchResul
 import { searchFoods as usdaSearchFoods, type UsdaParsedFood } from './usda.service.js';
 import { getUsdaApiKey } from './app-config.service.js';
 import { aiVisionCompletion, aiChatCompletion } from './ai-provider.service.js';
-import { NotFoundError, AppError } from '../utils/errors.js';
+import { NotFoundError, AppError, ValidationError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { mapFoodItemRow } from '../utils/map-food-row.js';
 import { findExactFood } from './food-dedupe.service.js';
+import { recipeIdsUsing, refreshRecipes } from './recipe.service.js';
 
 export async function getFoodByBarcode(fastify: FastifyInstance, barcode: string) {
   // Check local cache first
@@ -74,6 +75,7 @@ export async function getFoodByBarcode(fastify: FastifyInstance, barcode: string
 
 export async function searchFood(
   fastify: FastifyInstance,
+  userId: string,
   query: string,
   page: number,
   limit: number,
@@ -84,20 +86,24 @@ export async function searchFood(
 
   const items = await fastify.prisma.$queryRawUnsafe<any[]>(
     `SELECT * FROM food_items
-     WHERE regexp_replace(name, '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
-        OR regexp_replace(COALESCE(brand, ''), '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
+     WHERE (regexp_replace(name, '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
+        OR regexp_replace(COALESCE(brand, ''), '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1)
+       AND (owner_id IS NULL OR owner_id = $4::uuid)
      ORDER BY name ASC
      LIMIT $2 OFFSET $3`,
     normalized,
     limit,
     skip,
+    userId,
   );
 
   const countResult = await fastify.prisma.$queryRawUnsafe<[{ count: bigint }]>(
     `SELECT count(*) FROM food_items
-     WHERE regexp_replace(name, '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
-        OR regexp_replace(COALESCE(brand, ''), '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1`,
+     WHERE (regexp_replace(name, '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
+        OR regexp_replace(COALESCE(brand, ''), '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1)
+       AND (owner_id IS NULL OR owner_id = $2::uuid)`,
     normalized,
+    userId,
   );
   const total = Number(countResult[0].count);
 
@@ -109,9 +115,16 @@ export async function searchFood(
   };
 }
 
-export async function getFoodById(fastify: FastifyInstance, id: string) {
+export async function getFoodById(fastify: FastifyInstance, userId: string, id: string) {
   const item = await fastify.prisma.foodItem.findUnique({ where: { id } });
-  if (!item) throw new NotFoundError('Food item');
+  if (!item || (item.ownerId && item.ownerId !== userId)) throw new NotFoundError('Food item');
+  return item;
+}
+
+/** A food this user may edit directly: shared foods. A recipe's food changes through its recipe. */
+async function editableFood(fastify: FastifyInstance, userId: string, id: string) {
+  const item = await getFoodById(fastify, userId, id);
+  if (item.source === 'RECIPE') throw new ValidationError('Edit the recipe to change this food');
   return item;
 }
 
@@ -158,12 +171,16 @@ export async function createFoodItem(fastify: FastifyInstance, data: CreateFoodI
 
 export async function updateFoodItem(
   fastify: FastifyInstance,
+  userId: string,
   id: string,
   data: Partial<CreateFoodItemInput>,
 ) {
-  const existing = await fastify.prisma.foodItem.findUnique({ where: { id } });
-  if (!existing) throw new NotFoundError('Food item');
-  return fastify.prisma.foodItem.update({ where: { id }, data });
+  await editableFood(fastify, userId, id);
+  return fastify.prisma.$transaction(async (tx) => {
+    const updated = await tx.foodItem.update({ where: { id }, data });
+    await refreshRecipes(tx, await recipeIdsUsing(tx, [id]));
+    return updated;
+  });
 }
 
 const LABEL_SCAN_SYSTEM_PROMPT = `You are a nutrition label reader. Given a photo of a nutrition/supplement facts label, extract the nutritional information accurately.
@@ -247,8 +264,7 @@ export async function updateFoodFromLabel(
   foodId: string,
   imageBase64: string,
 ) {
-  const existing = await fastify.prisma.foodItem.findUnique({ where: { id: foodId } });
-  if (!existing) throw new NotFoundError('Food item');
+  const existing = await editableFood(fastify, userId, foodId);
 
   const result = await aiVisionCompletion(
     fastify,
@@ -278,22 +294,27 @@ export async function updateFoodFromLabel(
     throw new AppError(502, 'AI_PARSE_ERROR', 'Failed to parse nutrition data from label. Please try again with a clearer photo.');
   }
 
-  // Update existing food item in-place (keeps barcode association)
-  return fastify.prisma.foodItem.update({
-    where: { id: foodId },
-    data: {
-      name: parsed.data.name,
-      brand: parsed.data.brand ?? existing.brand,
-      servingSizeG: parsed.data.servingSizeG,
-      caloriesPer100g: parsed.data.caloriesPer100g,
-      proteinPer100g: parsed.data.proteinPer100g,
-      carbsPer100g: parsed.data.carbsPer100g,
-      fatPer100g: parsed.data.fatPer100g,
-      fiberPer100g: parsed.data.fiberPer100g ?? null,
-      sugarPer100g: parsed.data.sugarPer100g ?? null,
-      sodiumPer100g: parsed.data.sodiumPer100g ?? null,
-      source: 'LABEL_SCAN',
-    },
+  // Update existing food item in-place (keeps barcode association); recipes
+  // using it pick up the new numbers.
+  return fastify.prisma.$transaction(async (tx) => {
+    const updated = await tx.foodItem.update({
+      where: { id: foodId },
+      data: {
+        name: parsed.data.name,
+        brand: parsed.data.brand ?? existing.brand,
+        servingSizeG: parsed.data.servingSizeG,
+        caloriesPer100g: parsed.data.caloriesPer100g,
+        proteinPer100g: parsed.data.proteinPer100g,
+        carbsPer100g: parsed.data.carbsPer100g,
+        fatPer100g: parsed.data.fatPer100g,
+        fiberPer100g: parsed.data.fiberPer100g ?? null,
+        sugarPer100g: parsed.data.sugarPer100g ?? null,
+        sodiumPer100g: parsed.data.sodiumPer100g ?? null,
+        source: 'LABEL_SCAN',
+      },
+    });
+    await refreshRecipes(tx, await recipeIdsUsing(tx, [foodId]));
+    return updated;
   });
 }
 

@@ -1,4 +1,4 @@
-export type FoodSource = 'OPENFOODFACTS' | 'MANUAL' | 'LABEL_SCAN' | 'AI_ESTIMATE' | 'USDA';
+export type FoodSource = 'OPENFOODFACTS' | 'MANUAL' | 'LABEL_SCAN' | 'AI_ESTIMATE' | 'USDA' | 'AI_INGEST' | 'RECIPE';
 
 export interface FoodItem {
   id: string;
@@ -16,4 +16,6 @@ export interface FoodItem {
   sodiumPer100g: number | null;
   imageUrl: string | null;
   source: FoodSource;
+  /** Set for a private food: a recipe, visible only to its owner. */
+  ownerId?: string | null;
 }

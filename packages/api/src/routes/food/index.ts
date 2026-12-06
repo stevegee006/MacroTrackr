@@ -13,7 +13,7 @@ export default async function foodRoutes(fastify: FastifyInstance) {
 
   fastify.get('/food/search', async (request) => {
     const query = searchFoodSchema.parse(request.query);
-    const result = await foodService.searchFood(fastify, query.q, query.page, query.limit);
+    const result = await foodService.searchFood(fastify, request.user.sub, query.q, query.page, query.limit);
     return result;
   });
 
@@ -40,7 +40,7 @@ export default async function foodRoutes(fastify: FastifyInstance) {
 
   fastify.get('/food/:id', async (request) => {
     const { id } = request.params as { id: string };
-    const item = await foodService.getFoodById(fastify, id);
+    const item = await foodService.getFoodById(fastify, request.user.sub, id);
     return { data: item };
   });
 
@@ -53,7 +53,7 @@ export default async function foodRoutes(fastify: FastifyInstance) {
   fastify.patch('/food/:id', async (request) => {
     const { id } = request.params as { id: string };
     const body = updateFoodItemSchema.parse(request.body);
-    const item = await foodService.updateFoodItem(fastify, id, body);
+    const item = await foodService.updateFoodItem(fastify, request.user.sub, id, body);
     return { data: item };
   });
 

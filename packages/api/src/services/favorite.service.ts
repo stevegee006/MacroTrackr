@@ -38,8 +38,8 @@ export async function listFavoriteIds(fastify: FastifyInstance, userId: string) 
 }
 
 export async function addFavorite(fastify: FastifyInstance, userId: string, foodItemId: string) {
-  const food = await fastify.prisma.foodItem.findUnique({ where: { id: foodItemId }, select: { id: true } });
-  if (!food) throw new NotFoundError('Food item');
+  const food = await fastify.prisma.foodItem.findUnique({ where: { id: foodItemId }, select: { id: true, ownerId: true } });
+  if (!food || (food.ownerId && food.ownerId !== userId)) throw new NotFoundError('Food item');
   await fastify.prisma.favoriteFood.upsert({
     where: { userId_foodItemId: { userId, foodItemId } },
     create: { userId, foodItemId },

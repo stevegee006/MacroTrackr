@@ -216,7 +216,8 @@ export async function createLogEntry(
   const foodItem = await fastify.prisma.foodItem.findUnique({
     where: { id: input.foodItemId },
   });
-  if (!foodItem) throw new NotFoundError('Food item');
+  // Another user's private food (a recipe) is not theirs to log.
+  if (!foodItem || (foodItem.ownerId && foodItem.ownerId !== userId)) throw new NotFoundError('Food item');
 
   const factor = (input.servingSizeG * input.servingQty) / 100;
 

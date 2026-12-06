@@ -55,6 +55,8 @@ interface TrackContentProps {
   initialView?: TrackStartView;
   /** Open straight on the serving step for this food (e.g. /scan?foodId=). */
   initialFoodId?: string | null;
+  /** Same, for a food already loaded (Log on a recipe). */
+  initialFood?: FoodItem | null;
   /** Focus the search box on open (desktop sheets). */
   autoFocusSearch?: boolean;
   /** Sheet only: the X button. */
@@ -73,6 +75,7 @@ export function TrackContent({
   initialMeal,
   initialView = 'home',
   initialFoodId,
+  initialFood,
   autoFocusSearch = false,
   onClose,
   children,
@@ -81,7 +84,11 @@ export function TrackContent({
   const [meal, setMeal] = useState<MealType>(initialMeal);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [view, setView] = useState<View>(
-    initialView === 'home' ? { name: 'home' } : { name: initialView },
+    initialFood
+      ? { name: 'serving', food: initialFood, last: null, from: 'home' }
+      : initialView === 'home'
+        ? { name: 'home' }
+        : { name: initialView },
   );
   const target: LogTarget = { date, meal };
 
@@ -311,6 +318,7 @@ function SavedList({
           <FoodRow
             key={item.foodItem.id}
             name={item.foodItem.name}
+            badge={item.foodItem.source === 'RECIPE' ? 'Recipe' : undefined}
             detail={[item.foodItem.brand, `Last: ${servingText(serving)}`].filter(Boolean).join(' · ')}
             kcal={servingCalories(item.foodItem, serving)}
             onOpen={() => onOpen(item.foodItem, serving)}
@@ -370,6 +378,7 @@ function SearchResults({
                 <FoodRow
                   key={food.id}
                   name={food.name}
+                  badge={food.source === 'RECIPE' ? 'Recipe' : undefined}
                   detail={[food.brand, `1 serving (${serving.servingSizeG}g)`].filter(Boolean).join(' · ')}
                   kcal={servingCalories(food, serving)}
                   onOpen={() => onOpen(food, null)}
@@ -469,7 +478,7 @@ function MethodView({
  * camera (✕) returns to the Track list; a scan looks the barcode up and goes
  * to the serving step. Only the lookup and its errors are shown here.
  */
-function BarcodeView({ onBack, onFood }: { onBack: () => void; onFood: (food: FoodItem) => void }) {
+export function BarcodeView({ onBack, onFood }: { onBack: () => void; onFood: (food: FoodItem) => void }) {
   // Bumped by "Scan again" to remount the scanner and reopen the camera.
   const [attempt, setAttempt] = useState(0);
   const lookup = useMutation({

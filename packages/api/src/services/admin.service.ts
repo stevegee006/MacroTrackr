@@ -3,11 +3,12 @@ import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { NotFoundError, ForbiddenError, ValidationError, ConflictError } from '../utils/errors.js';
 import { mapFoodItemRow } from '../utils/map-food-row.js';
+import { recipeIdsUsing, refreshRecipes } from './recipe.service.js';
 
 export async function getStats(fastify: FastifyInstance) {
   const [users, foodItems, foodLogs, macroPlans, mealPlans] = await Promise.all([
     fastify.prisma.user.count(),
-    fastify.prisma.foodItem.count(),
+    fastify.prisma.foodItem.count({ where: { ownerId: null } }),
     fastify.prisma.foodLog.count(),
     fastify.prisma.macroPlan.count(),
     fastify.prisma.mealPlan.count(),
@@ -90,8 +91,9 @@ export async function listFoodItems(
     const normalized = `%${search.replace(/[^a-zA-Z0-9 ]/g, '')}%`;
     const items = await fastify.prisma.$queryRawUnsafe<any[]>(
       `SELECT * FROM food_items
-       WHERE regexp_replace(name, '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
-          OR regexp_replace(COALESCE(brand, ''), '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
+       WHERE (regexp_replace(name, '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
+          OR regexp_replace(COALESCE(brand, ''), '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1)
+         AND owner_id IS NULL
        ORDER BY created_at DESC
        LIMIT $2 OFFSET $3`,
       normalized,
@@ -100,8 +102,9 @@ export async function listFoodItems(
     );
     const countResult = await fastify.prisma.$queryRawUnsafe<[{ count: bigint }]>(
       `SELECT count(*) FROM food_items
-       WHERE regexp_replace(name, '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
-          OR regexp_replace(COALESCE(brand, ''), '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1`,
+       WHERE (regexp_replace(name, '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1
+          OR regexp_replace(COALESCE(brand, ''), '[^a-zA-Z0-9 ]', '', 'g') ILIKE $1)
+         AND owner_id IS NULL`,
       normalized,
     );
     const total = Number(countResult[0].count);
@@ -109,7 +112,7 @@ export async function listFoodItems(
     return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
-  const where = {};
+  const where = { ownerId: null };
   const [items, total] = await Promise.all([
     fastify.prisma.foodItem.findMany({ where, skip, take: limit, orderBy: { createdAt: 'desc' } }),
     fastify.prisma.foodItem.count({ where }),
@@ -198,9 +201,10 @@ export async function updateFoodItem(
   const item = await fastify.prisma.foodItem.findUnique({ where: { id: foodItemId } });
   if (!item) throw new NotFoundError('Food item');
 
-  return fastify.prisma.foodItem.update({
-    where: { id: foodItemId },
-    data,
+  return fastify.prisma.$transaction(async (tx) => {
+    const updated = await tx.foodItem.update({ where: { id: foodItemId }, data });
+    await refreshRecipes(tx, await recipeIdsUsing(tx, [foodItemId]));
+    return updated;
   });
 }
 
@@ -208,7 +212,12 @@ export async function deleteFoodItem(fastify: FastifyInstance, foodItemId: strin
   const item = await fastify.prisma.foodItem.findUnique({ where: { id: foodItemId } });
   if (!item) throw new NotFoundError('Food item');
 
-  // Delete associated food logs first
-  await fastify.prisma.foodLog.deleteMany({ where: { foodItemId } });
-  await fastify.prisma.foodItem.delete({ where: { id: foodItemId } });
+  await fastify.prisma.$transaction(async (tx) => {
+    // Recipes lose it as an ingredient; recompute them once it is gone.
+    const recipeIds = await recipeIdsUsing(tx, [foodItemId]);
+    // Delete associated food logs first
+    await tx.foodLog.deleteMany({ where: { foodItemId } });
+    await tx.foodItem.delete({ where: { id: foodItemId } });
+    await refreshRecipes(tx, recipeIds);
+  });
 }

@@ -1210,6 +1210,15 @@ Ordered roughly by damage-per-effort of ignoring them.
     (Track) registers `useSheetEscape` so Escape steps back instead of
     closing. The toast reads `useAnySheetOpen()`: above the nav normally,
     at the top while a sheet is open so it never covers sheet rows.
+
+70. **Bottom nav: size from the CSS variables.** `--nav-pad-bottom` and
+    `--nav-h` in `globals.css` set the bar's height; page padding and the
+    toast both read `--nav-h`, so change the height there, not in
+    `BottomNav`. The fade above the bar sits under the tab grid (`relative
+    z-10`); without that it covers the Track +. Don't put a solid ring
+    around the + on the translucent bar (it showed black in dark mode).
+    `html { scrollbar-gutter: stable; }` stops pages shifting sideways on
+    desktop when one tab scrolls and another doesn't.
 ---
 
 ## Recent work log (this session)
@@ -1487,11 +1496,13 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time. Build 10
-    uploaded 2026-12-05 (second-pass review fixes, b52abd3: date-only
-    values, Escape as Back in Track, 7 s pausable Undo toast, Edit targets
-    sheet with macro total, close X in every sheet, larger rings, recipe
-    search); the next upload is Build 11. Build 9 (server picker, Phase 4,
+M7. Remaining TestFlight builds: bump the Build number each time. Build 11
+    uploaded 2026-12-05 (5e1ebd9: compact bottom nav "option B", scanner
+    close and torch moved to the bottom, scrollbar gutter); the next
+    upload is Build 12. No API change. Build 10 (second-pass review fixes,
+    b52abd3: date-only values, Escape as Back in Track, 7 s pausable Undo
+    toast, Edit targets sheet with macro total, close X in every sheet,
+    larger rings, recipe search). Build 9 (server picker, Phase 4,
     swipe back, recipes) needed the API redeployed (`20261208_recipes`,
     CORS for `capacitor://localhost`, `/health` `app` field). API
     redeployed for Build 10 (no migration); USDA names and the

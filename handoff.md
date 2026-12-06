@@ -1476,9 +1476,9 @@ M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
 M7. Remaining TestFlight builds: bump the Build number each time. Build 9
     uploaded 2026-12-05 (server picker, Profile/Settings redesign (Phase 4),
-    swipe back, recipes); the next upload is Build 10. Build 9 needs the
-    API redeployed (`20261208_recipes` migration, CORS for
-    `capacitor://localhost`, `/health` `app` field).
+    swipe back, recipes); the next upload is Build 10. API redeployed for
+    it (`20261208_recipes` migration, CORS for `capacitor://localhost`,
+    `/health` `app` field); recipes confirmed on device 2026-12-05.
 
 ### Web / backend
 

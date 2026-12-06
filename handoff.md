@@ -164,7 +164,7 @@ Services (`src/services/`) hold the business logic; routes are thin. Notable:
 Postgres, all PKs `uuid @db.Uuid`, snake_case via `@map`/`@@map`. Models:
 `User` (+ `UserProfile`, `UserSettings` 1-1), `Passkey`, `FoodItem`, `FoodLog`,
 `MacroPlan`, `MealPlan`, `BodyMeasurement`, `ProgressPhoto`, `SsoProvider`,
-`AppConfig`.
+`AppConfig`, `Recipe`, `RecipeIngredient`.
 
 Key invariants — the non-obvious ones:
 
@@ -178,9 +178,10 @@ Key invariants — the non-obvious ones:
   `usda:<fdcId>` — real barcodes look like digits, so a search on a real
   barcode won't collide. For OFF, we use the actual barcode.
 - **`FoodItem.source` is a `FoodSource` enum** with values `OPENFOODFACTS`,
-  `MANUAL`, `LABEL_SCAN`, `AI_ESTIMATE`, `USDA`, `AI_INGEST`. The last
-  arrived in migration `20250416_add_ai_ingest_source` and is only written
-  by the admin ingest flow. **Adding a value is `ALTER TYPE ADD VALUE`** and
+  `MANUAL`, `LABEL_SCAN`, `AI_ESTIMATE`, `USDA`, `AI_INGEST`, `RECIPE`.
+  `AI_INGEST` arrived in migration `20250416_add_ai_ingest_source` and is
+  only written by the admin ingest flow; `RECIPE` arrived in
+  `20261208_recipes`. **Adding a value is `ALTER TYPE ADD VALUE`** and
   it is additive only — you cannot remove or rename in place while any row
   references it.
 - **`FoodLog` totals are precomputed at write time.** `createLogEntry` takes
@@ -199,6 +200,27 @@ Key invariants — the non-obvious ones:
 - **`Passkey.counter` is `BigInt`** — convert at every boundary; it is not
   JSON-serializable by default.
 - `AppConfig` is a generic KV table keyed by `key`.
+- **A recipe is a private `FoodItem`.** `Recipe` (name, servings, notes)
+  points at its own `FoodItem` (`source: RECIPE`, `ownerId` = the user)
+  holding the whole dish per 100 g, with `servingSizeG` = total weight ÷
+  servings and `servingUnit: 'serving'`, so it searches, favorites and logs
+  like any food. `RecipeIngredient` is `{ foodItemId, grams, position }`.
+  The math is shared (`constants/recipe.ts`: `recipeTotals`, `recipeFood`,
+  `recipePerServing`). Rules:
+  - **`FoodItem.ownerId` null = shared, set = private to that user.** Search
+    adds `owner_id IS NULL OR owner_id = $user`; `getFoodById`, favorites
+    and food-log reject someone else's private food; admin lists, stats,
+    dedupe and ingest only touch `ownerId: null`. Any new food query must
+    keep this filter.
+  - A recipe food is only edited through its recipe (`PATCH /food/:id`
+    throws `ValidationError`), and recipes can't be ingredients.
+  - Changing an ingredient food (edit, label rescan, admin edit/delete,
+    dedupe merge, which repoints `recipe_ingredients`) recomputes every
+    recipe using it (`recipeIdsUsing` + `refreshRecipes`). Past logs keep
+    their numbers, as with any food.
+  - Deleting a recipe sets `foodLog.foodItemId` null and copies the name onto
+    the log first, then deletes the food (cascading to recipe, ingredients,
+    favorites).
 
 ### Migrations
 
@@ -212,6 +234,7 @@ during this session:
 | `20250411_add_bodyfat_leanmass` | Adds `body_fat_pct` and `lean_mass_kg` columns |
 | `20250413_add_weight_to_measurements` | Adds `weight_kg` to `body_measurements` — the column that auto-syncs to profile |
 | `20250416_add_ai_ingest_source` | `ALTER TYPE "FoodSource" ADD VALUE 'AI_INGEST'` |
+| `20261208_recipes` | `food_items.owner_id`, `FoodSource` `RECIPE`, `recipes` and `recipe_ingredients` tables |
 
 ### Auth
 
@@ -496,7 +519,7 @@ are not built yet.
   "Sync from Apple Health" on Body. `POST /measurements/import` only fills
   empty fields, so values entered in the app win.
 - Known, pre-existing: any signed-in user can `PATCH /food/:id` on the
-  shared food table.
+  shared food table (private foods and recipe foods are now refused).
 
 | URL | Purpose |
 |---|---|
@@ -506,10 +529,20 @@ are not built yet.
 | `/dashboard` | Home and day view (`?date=`): week strip / month calendar with adherence colours, nested rings + share, entries grouped by meal (tap to edit, swipe to delete), one-line smart greeting on today |
 | `/log` | Client redirect to `/dashboard`, keeping `?date=` |
 | `/scan` | Full-page fallback of the Track sheet (same content); keeps `?tab=`, `?date=`, `?foodId=` links and the iOS shortcut working |
-| `/nutrition` | AI-generated macro plans and meal plans |
+| `/plans` | Daily targets (macro plans), meal plans and **Recipes** (cards with per-serving macros; Log opens Track on that food) |
+| `/connect` | iOS app only: the server picker, shown until a server is saved |
 | `/trends` | **Nutrition tab**: 7-day macro bar charts. **Body tab**: 30-day line charts for weight, body fat, lean mass, plus circumferences that have data. Smooth catmull-rom curves with data-point dots, not the earlier jagged straight lines |
-| `/profile` | Four tabs: Bio (with Profile/Measurements sub-tabs), Photos, Security, Settings. Weight on the profile is **read-only** — synced from measurements |
-| `/admin` | Admin-only, 5 tabs: stats, users, food, sso, settings. Food tab has the collapsible **AI Ingest** card at the top |
+| `/profile` | Phase 4: "About you" rows (body details and activity in sheets, goal from the active plan, Log weight) and Sign out; gear → Settings. Weight is **read-only** — synced from measurements |
+| `/profile/settings` | Account (Security, AI, units, dark mode, Apple Health, Server in the app) and Data (Mealie, Export, tutorial, feedback) row groups, each opening a sheet; Admin row. Swipe back → `/profile`. `/settings` redirects here |
+| `/admin` | Admin-only, 5 tabs: stats, users, food, sso, settings. Food tab has the collapsible **AI Ingest** card at the top. Swipe back → `/profile/settings` |
+
+**Swipe back** (`components/layout/SwipeBack.tsx`, native app or installed
+PWA only): a touch starting within 24 px of the left edge (not inside a
+`[role=dialog]`) drags the page; past ⅓ of the width or a flick (velocity
+over the last 100 ms) goes back. `useTrackPreviousPath()` in the dashboard
+layout decides between `router.back()` (came from the parent) and
+`replace(to)`. No permanent `will-change` on the wrapper — it would make it
+the containing block for `position: fixed` children.
 
 ### Auth-code handoff
 
@@ -531,10 +564,19 @@ calls `POST /auth/exchange-code`.
   therefore always requires network before anything renders.**
 - `apiFetch` sets `Content-Type: application/json` **only when a body
   exists** — deliberate, to avoid Fastify empty-body JSON parse errors.
-- `deriveApiUrl()` order: `NEXT_PUBLIC_API_URL` → a hostname heuristic
-  (`macros.geehive.com` → `macros-api.geehive.com`) → `http://localhost:4000/api/v1`.
-  `NEXT_PUBLIC_*` is **inlined at build time**, so changing it at runtime in
-  the container does nothing.
+- `deriveApiUrl()` order (web): `NEXT_PUBLIC_API_URL` → a hostname
+  heuristic (`deriveApiHost`: `macros.example.com` → `macros-api.example.com`)
+  → `http://localhost:4000/api/v1`. `NEXT_PUBLIC_*` is **inlined at build
+  time**, so changing it at runtime in the container does nothing.
+- **The iOS app has no built-in server.** `lib/server.ts` keeps the chosen
+  API in Preferences (`serverApiUrl`) and calls `setApiUrl()`; with none
+  saved the app shows `/connect`. `lib/server-address.ts` (unit-tested)
+  turns what was typed into candidates — the address itself, the `-api`
+  host, or `:4000` on a home-network host — and takes the first whose
+  `GET /health` returns `{ status: 'ok', app: 'macrotrackr' }`. Settings →
+  Server switches servers (signs out). The API's CORS allows
+  `capacitor://localhost`; ATS has `NSAllowsLocalNetworking` for plain http
+  on the home network.
 - On 401 with an access token present it refreshes and retries once.
 
 ### The food logger — `app/(dashboard)/log/page.tsx`
@@ -611,16 +653,17 @@ git pull && pnpm install && pnpm cap:sync
 
 `pnpm cap:sync` (in `packages/web`) chains: `build:mobile` (builds
 `@macrotracker/shared` and `@macrotracker/healthkit`, then
-`NEXT_MOBILE=1 next build` → static export to `out/` with
-`NEXT_PUBLIC_API_URL=https://macros-api.geehive.com/api/v1` baked in) →
+`NEXT_MOBILE=1 next build` → static export to `out/`, no API address baked
+in — see the server picker under Frontend auth & networking) →
 `generate-brand-assets.mjs` → **`ios-configure.mjs`** → `cap sync ios` →
 `capacitor-assets generate`.
 
 **`capacitor.config.ts`** (`packages/web`): appId `com.geehive.macrotrackr`,
-`webDir: 'out'`, `contentInset: 'never'` (the CSS handles safe areas), and
-`server.hostname: 'macros.geehive.com'` + `iosScheme: 'https'` so the WKWebView
-sends `Origin: https://macros.geehive.com` and the existing API CORS allowlist
-accepts it with no server change. Native SplashScreen is hidden manually from
+`webDir: 'out'`, `contentInset: 'never'` (the CSS handles safe areas). Since
+Build 9 there is no `server.hostname`: the web view runs at the default
+`capacitor://localhost` origin, which the API's CORS allows. (Testers moving
+from Build 8 saw the Connect screen once and signed in again, because the
+origin — and so localStorage — changed.) Native SplashScreen is hidden manually from
 `AppSplash.tsx` so the HTML "ignite" animation is visible.
 
 **`scripts/ios-configure.mjs` is the source of truth for native files.** The
@@ -1431,9 +1474,11 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time. Build 8
-    uploaded 2026-12-05 (Phase 3, sign-out fix, Track footer, password
-    AutoFill); the next upload is Build 9.
+M7. Remaining TestFlight builds: bump the Build number each time. Build 9
+    uploaded 2026-12-05 (server picker, Profile/Settings redesign (Phase 4),
+    swipe back, recipes); the next upload is Build 10. Build 9 needs the
+    API redeployed (`20261208_recipes` migration, CORS for
+    `capacitor://localhost`, `/health` `app` field).
 
 ### Web / backend
 
@@ -1495,9 +1540,8 @@ M7. Remaining TestFlight builds: bump the Build number each time. Build 8
     operation (multiple admins), a dedicated AppConfig-stored key would
     centralize the cost.
 
-14. **Split `profile/page.tsx`.** Growing large — several tabs, sub-tabs,
-    a bunch of components. Following FitTrackr's pattern of pulling
-    individual tabs into their own files would help.
+14. ~~**Split `profile/page.tsx`.**~~ — done in Phase 4 (2026-12-05):
+    Profile, `/profile/settings` and `components/settings/*` sheets.
 
 15. **CSV import for the personal food log** (not just admin ingest) —
     "here is my food log from another app, import it". The AI Ingest

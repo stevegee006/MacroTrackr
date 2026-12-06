@@ -77,3 +77,11 @@ body.scanner-active [data-sheet] {
 @media (prefers-reduced-motion: reduce) {
   .animate-\[toast-in_200ms_ease-out\] { animation: none; }
 }
+
+/* Goal celebration message (Celebrations): pops in, holds, fades out. */
+@keyframes celebrate-in {
+  0% { opacity: 0; transform: translateY(-8px) scale(0.92); }
+  10% { opacity: 1; transform: translateY(0) scale(1); }
+  80% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-6px) scale(0.98); }
+}

@@ -18,6 +18,7 @@ import { ServingStep } from './ServingStep';
 import { QuickAddForm } from './QuickAddForm';
 import { TRACK_SUBTITLE } from './styles';
 import { LogWeightForm } from './LogWeightForm';
+import { StreakButton, StreakView } from './StreakView';
 import {
   quickAddServing,
   servingCalories,
@@ -27,7 +28,7 @@ import {
   type MealType,
 } from '@macrotracker/shared';
 
-export type TrackMethod = 'barcode' | 'label' | 'ai' | 'manual' | 'quick' | 'weight';
+export type TrackMethod = 'barcode' | 'label' | 'ai' | 'manual' | 'quick' | 'weight' | 'streak';
 export type TrackStartView = 'home' | TrackMethod;
 
 type View =
@@ -35,7 +36,7 @@ type View =
   | { name: 'serving'; food: FoodItem; last: LastServing | null; from: 'home' | TrackMethod }
   | { name: TrackMethod };
 
-const METHODS: { key: Exclude<TrackMethod, 'weight'>; label: string; Icon: typeof Search; color: string }[] = [
+const METHODS: { key: Exclude<TrackMethod, 'weight' | 'streak'>; label: string; Icon: typeof Search; color: string }[] = [
   { key: 'barcode', label: 'Scan', Icon: ScanBarcode, color: '#f97316' },
   { key: 'label', label: 'Label', Icon: FileText, color: '#a855f7' },
   { key: 'ai', label: 'AI', Icon: Sparkles, color: '#10b981' },
@@ -137,14 +138,14 @@ export function TrackContent({
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-[28px] font-bold leading-tight text-gray-900 dark:text-gray-100">Track</h2>
         <div className="flex items-center gap-1">
-          {/* Weight has its own date field and no meal. */}
-          {view.name !== 'weight' && (
+          {/* Weight has its own date field and no meal; the streak has neither. */}
+          {view.name !== 'weight' && view.name !== 'streak' && (
             <ContextChip date={date} meal={meal} open={pickerOpen} onToggle={() => setPickerOpen((o) => !o)} />
           )}
           {onClose && <SheetClose onClose={onClose} />}
         </div>
       </div>
-      {pickerOpen && view.name !== 'weight' && (
+      {pickerOpen && view.name !== 'weight' && view.name !== 'streak' && (
         <ContextPicker
           date={date}
           meal={meal}
@@ -175,6 +176,8 @@ export function TrackContent({
     body = <QuickAddForm target={target} onBack={home} onAdded={home} />;
   } else if (view.name === 'weight') {
     body = <LogWeightForm date={date} onBack={home} onDone={home} />;
+  } else if (view.name === 'streak') {
+    body = <StreakView onBack={home} />;
   } else if (view.name === 'home') {
     body = (
       <HomeView
@@ -254,13 +257,16 @@ function HomeView({
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        onClick={() => onMethod('weight')}
-        className="-mt-1 flex min-h-[44px] items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400"
-      >
-        <Scale className="h-4 w-4" aria-hidden /> Log weight
-      </button>
+      <div className="-mt-1 flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => onMethod('weight')}
+          className="flex min-h-[44px] items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400"
+        >
+          <Scale className="h-4 w-4" aria-hidden /> Log weight
+        </button>
+        <StreakButton onClick={() => onMethod('streak')} />
+      </div>
 
       {searching ? (
         <SearchResults query={debounced} target={target} onOpen={onOpen} logFood={logFood} />
@@ -446,7 +452,7 @@ function MethodView({
   onAdded,
   onFood,
 }: {
-  method: Exclude<TrackMethod, 'quick' | 'weight'>;
+  method: Exclude<TrackMethod, 'quick' | 'weight' | 'streak'>;
   target: LogTarget;
   onBack: () => void;
   /** Manual saves and logs in one step, then returns home. */

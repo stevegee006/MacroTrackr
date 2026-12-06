@@ -1,6 +1,6 @@
 'use client';
 
-import { Flame } from 'lucide-react';
+import { Flame, ShieldCheck } from 'lucide-react';
 import type { MacroTotals } from '@macrotracker/shared';
 import { useTheme } from '@/providers/ThemeProvider';
 import { centerText, OVER_COLOR, ringLayout, ringProgress, ringSpecs, type MacroKey } from './rings';
@@ -18,11 +18,17 @@ export function NestedRings({
   totals,
   targets,
   streak,
+  tokens,
+  onStreak,
   onOpen,
 }: {
   totals: MacroTotals;
   targets: MacroTotals;
   streak?: number;
+  /** Streak recovery tokens, shown beside the streak. */
+  tokens?: number;
+  /** Tapping the streak chip (opens the streak view). */
+  onStreak?: () => void;
   onOpen?: (macro: MacroKey) => void;
 }) {
   const { isDark } = useTheme();
@@ -143,10 +149,22 @@ export function NestedRings({
           </span>
         </span>
         {streak != null && streak > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-orange-100 bg-orange-50 px-2.5 py-1 text-xs dark:border-orange-800/40 dark:bg-orange-950/40">
+          <button
+            type="button"
+            onClick={onStreak}
+            disabled={!onStreak}
+            className="inline-flex items-center gap-1 rounded-full border border-orange-100 bg-orange-50 px-2.5 py-1 text-xs active:scale-95 disabled:active:scale-100 dark:border-orange-800/40 dark:bg-orange-950/40"
+          >
             <Flame className="h-3 w-3 text-orange-500" aria-hidden />
             <span className="font-medium text-orange-700 dark:text-orange-400">{streak} day streak</span>
-          </span>
+            {tokens != null && tokens > 0 && (
+              <>
+                <ShieldCheck className="ml-1 h-3 w-3 text-sky-500" aria-hidden />
+                <span className="font-medium text-sky-700 dark:text-sky-400">{tokens}</span>
+                <span className="sr-only">{tokens === 1 ? 'recovery token' : 'recovery tokens'}</span>
+              </>
+            )}
+          </button>
         )}
       </div>
     </div>

@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Check, Flame, Share2, X } from 'lucide-react';
+import { CalendarDays, Check, Flame, Share2, ShieldCheck, X } from 'lucide-react';
 import type { DailySummary, FoodLogEntry, MacroTotals, MealType, UserProfile } from '@macrotracker/shared';
 import { apiFetch } from '@/lib/api-client';
 import { todayString, addDays, parseDateLocal } from '@/lib/utils';
@@ -20,7 +20,7 @@ import { MonthCalendar } from '@/components/dashboard/MonthCalendar';
 import { MealGroups } from '@/components/dashboard/MealGroups';
 import { EditEntrySheet } from '@/components/dashboard/EditEntrySheet';
 import { usePendingDeletes } from '@/components/dashboard/use-pending-deletes';
-import { useDayTotals } from '@/components/dashboard/use-day-totals';
+import { useStreak } from '@/lib/use-streak';
 import { generateShareImage, shareMacrosImage } from '@/components/dashboard/share-image';
 
 function getSmartGreeting(
@@ -179,15 +179,11 @@ function Dashboard() {
     queryFn: () => apiFetch<{ data: UserProfile }>('/users/me/profile'),
   });
 
-  // Last 30 days for the streak (consecutive logged days ending today).
-  const thirtyDaysAgo = addDays(today, -30);
-  const { byDate: recent } = useDayTotals(thirtyDaysAgo, today);
-  let streak = 0;
-  for (let i = 0; i <= 30; i++) {
-    const day = recent.get(addDays(today, -i));
-    if (day && day.entries > 0) streak++;
-    else break;
-  }
+  // Days in a row with food logged (today counts once logged; it doesn't
+  // break the streak until it's over). Recovery tokens can cover a missed day.
+  const { data: streakStatus } = useStreak();
+  const streak = streakStatus?.current ?? 0;
+  const openStreak = () => openTrack({ view: 'streak' });
 
   if ((summaryLoading && !summary) || (entriesLoading && !entries)) {
     return (
@@ -267,6 +263,20 @@ function Dashboard() {
         <WeekStrip selected={date} onSelect={selectDate} />
       )}
 
+      {isToday && streakStatus?.restore && (
+        <button
+          type="button"
+          onClick={openStreak}
+          className="flex w-full items-center gap-3 rounded-2xl border-2 border-sky-300 bg-sky-50 p-3 text-left active:scale-[0.99] dark:border-sky-800 dark:bg-sky-950/40"
+        >
+          <ShieldCheck className="h-6 w-6 shrink-0 text-sky-500" aria-hidden />
+          <span className="text-sm text-gray-800 dark:text-gray-100">
+            <span className="font-semibold">Missed a day?</span> Use a recovery token to keep your{' '}
+            {streakStatus.restore.streakAfter}-day streak.
+          </span>
+        </button>
+      )}
+
       {s && totals && (
         <Card className="relative overflow-hidden">
           <button
@@ -277,7 +287,14 @@ function Dashboard() {
           >
             {shared ? <Check className="h-5 w-5 text-emerald-500" /> : <Share2 className="h-5 w-5" />}
           </button>
-          <NestedRings totals={totals} targets={s.targets} streak={isToday ? streak : undefined} onOpen={setActiveMacro} />
+          <NestedRings
+            totals={totals}
+            targets={s.targets}
+            streak={isToday ? streak : undefined}
+            tokens={streakStatus?.tokens}
+            onStreak={openStreak}
+            onOpen={setActiveMacro}
+          />
           <HealthKitBurnRow date={date} eatenCalories={totals.calories} targetCalories={s.targets.calories} />
         </Card>
       )}

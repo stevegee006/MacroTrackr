@@ -17,6 +17,7 @@ export * from './constants/food-log.js';
 export * from './constants/adherence.js';
 export * from './constants/food-dedupe.js';
 export * from './constants/recipe.js';
+export * from './constants/streak.js';
 
 // Validation schemas
 export * from './validation/user.schema.js';

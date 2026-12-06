@@ -29,6 +29,7 @@ export const LOG_QUERY_KEYS = [
   ['track-recent'],
   ['track-frequent'],
   ['favorites'],
+  ['streak'],
 ] as const;
 
 /**

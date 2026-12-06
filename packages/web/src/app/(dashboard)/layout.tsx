@@ -9,6 +9,7 @@ import { TutorialOverlay } from '@/components/tutorial/TutorialOverlay';
 import { useTutorial } from '@/hooks/useTutorial';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { TrackProvider } from '@/components/track/TrackProvider';
+import { Celebrations } from '@/components/celebrations/Celebrations';
 import { useHealthBodySync } from '@/hooks/useHealthKit';
 import { currentServerHost, isNativeApp } from '@/lib/server';
 import { useTrackPreviousPath } from '@/components/layout/SwipeBack';
@@ -107,6 +108,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <ToastProvider>
     <TrackProvider>
     <HealthBodyAutoSync />
+    <Celebrations />
     <div className="min-h-screen">
       <div>
         {/*

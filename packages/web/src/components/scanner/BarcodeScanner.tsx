@@ -225,20 +225,21 @@ function WebBarcodeScanner({ onScan, onCancel, onError }: BarcodeScannerProps) {
             void stopScanning();
             onCancel();
           }}
-          className="absolute left-4 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm active:scale-95"
-          style={{ top: 'calc(env(safe-area-inset-top, 0px) + 1rem)' }}
+          // Close and torch sit at the bottom for one-handed use, like the native scanner.
+          className="absolute left-6 flex h-14 w-14 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm active:scale-95"
+          style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)' }}
         >
-          <X className="h-5 w-5" />
+          <X className="h-6 w-6" aria-hidden />
         </button>
         {torchSupported && (
           <button
             type="button"
             aria-label={torchOn ? 'Turn off flashlight' : 'Turn on flashlight'}
             onClick={() => void toggleTorch()}
-            className="absolute left-1/2 -translate-x-1/2 flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm active:scale-95"
-            style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)' }}
+            className="absolute right-6 flex h-14 w-14 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm active:scale-95"
+            style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1.5rem)' }}
           >
-            {torchOn ? <Flashlight className="h-5 w-5" /> : <FlashlightOff className="h-5 w-5" />}
+            {torchOn ? <Flashlight className="h-6 w-6" aria-hidden /> : <FlashlightOff className="h-6 w-6" aria-hidden />}
           </button>
         )}
       </div>,

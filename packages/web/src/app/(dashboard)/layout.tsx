@@ -110,14 +110,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen">
       <div>
         {/*
-          Bottom padding must clear the fixed BottomNav (~60px of its own height)
-          PLUS the home-indicator safe-area inset (~34px on iPhones with notch/Dynamic
-          Island). Using a static pb-24 (96px) was tight and the WKWebView's
-          scroll bounce could drift content under the nav. The arbitrary calc keeps
-          it exact across devices: 5.5rem of visual clearance above the nav + the
-          device's actual safe-area-inset-bottom.
+          Bottom padding clears the fixed BottomNav: its full height (--nav-h,
+          which includes the home-indicator padding) plus 1.5rem for the Track
+          circle rising above the bar and a little breathing room.
         */}
-        <main className="mx-auto max-w-[640px] px-4 pt-safe lg:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">{children}</main>
+        <main className="mx-auto max-w-[640px] px-4 pt-safe lg:pt-6 pb-[calc(var(--nav-h)+1.5rem)]">{children}</main>
       </div>
       <BottomNav />
       <TutorialOverlay {...tutorial} />

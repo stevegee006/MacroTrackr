@@ -390,7 +390,8 @@ import UIKit
 //       { barcodes: [{ rawValue, displayValue, format }] }
 //   isSupported() -> { supported: bool }
 //
-// The scan screen has a torch toggle (top-right) when the camera has one.
+// The scan screen's close (bottom-left) and torch (bottom-right, when the
+// camera has one) sit at the bottom, in reach of the thumb.
 //
 // Cancellation rejects with "scan canceled" — JS matches /cancel/i to treat
 // that as a no-op rather than an error popup.
@@ -541,36 +542,49 @@ final class MacroTrackerScanViewController: UIViewController, AVCaptureMetadataO
         aim.lineWidth = 3
         view.layer.addSublayer(aim)
 
+        // Close and torch sit at the bottom, in reach of the thumb: close
+        // bottom-left, torch bottom-right. 56pt round buttons on a dark disc
+        // so they read over any camera image.
         let close = UIButton(type: .system)
-        close.setTitle("✕", for: .normal)
-        close.setTitleColor(.white, for: .normal)
-        close.titleLabel?.font = .systemFont(ofSize: 24)
+        close.setImage(
+            UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)),
+            for: .normal
+        )
+        close.tintColor = .white
+        styleRoundButton(close)
         close.accessibilityLabel = NSLocalizedString("Cancel", comment: "")
         close.addTarget(self, action: #selector(cancel), for: .touchUpInside)
         close.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(close)
         NSLayoutConstraint.activate([
-            close.widthAnchor.constraint(equalToConstant: 48),
-            close.heightAnchor.constraint(equalToConstant: 48),
-            close.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 8),
-            close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            close.widthAnchor.constraint(equalToConstant: 56),
+            close.heightAnchor.constraint(equalToConstant: 56),
+            close.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            close.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
         ])
 
-        // Torch toggle, top-right, mirroring the close button. Only shown when
-        // the camera actually has a torch (front cameras / some iPads don't).
+        // Torch toggle, bottom-right, mirroring the close button. Only shown
+        // when the camera actually has a torch (front cameras / some iPads don't).
         if camera.hasTorch, camera.isTorchModeSupported(.on) {
             updateTorchButton(on: false)
+            styleRoundButton(torch)
             torch.accessibilityLabel = NSLocalizedString("Torch", comment: "")
             torch.addTarget(self, action: #selector(toggleTorch), for: .touchUpInside)
             torch.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(torch)
             NSLayoutConstraint.activate([
-                torch.widthAnchor.constraint(equalToConstant: 48),
-                torch.heightAnchor.constraint(equalToConstant: 48),
-                torch.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8),
-                torch.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+                torch.widthAnchor.constraint(equalToConstant: 56),
+                torch.heightAnchor.constraint(equalToConstant: 56),
+                torch.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+                torch.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
             ])
         }
+    }
+
+    private func styleRoundButton(_ button: UIButton) {
+        button.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        button.layer.cornerRadius = 28
+        button.clipsToBounds = true
     }
 
     @objc private func toggleTorch() {

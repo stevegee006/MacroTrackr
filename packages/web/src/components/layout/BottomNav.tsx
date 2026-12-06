@@ -13,12 +13,20 @@ import { navItems } from './nav-items';
 // of thumb for "deliberate hold, not a slow tap."
 const LONG_PRESS_MS = 500;
 
+// Bottom nav (option B, "refined, compact"): five equal grid columns, 62px
+// tall plus whatever the home indicator needs (--nav-h in globals.css).
+// Only the active tab is green; Track is the raised circle in the middle
+// and never shows as active. Labels share one baseline: every column is
+// 52px tall and lays out from the bottom.
+
+const LABEL = 'text-[12px] leading-[14px]';
+
 export function BottomNav() {
   const pathname = usePathname();
   const { openTrack, isOpen } = useTrack();
   const half = navItems.length / 2;
 
-  const link = ({ href, label, icon: Icon }: (typeof navItems)[number]) => {
+  const link = ({ href, label, icon: Icon, badge }: (typeof navItems)[number]) => {
     // /log is reached from the Dashboard until Phase 2 merges them.
     const isActive =
       pathname === href || pathname.startsWith(href + '/') || (href === '/dashboard' && pathname.startsWith('/log'));
@@ -28,24 +36,50 @@ export function BottomNav() {
         href={href}
         data-tutorial={`nav-${label.toLowerCase()}`}
         aria-current={isActive ? 'page' : undefined}
-        className={cn(
-          'relative flex min-h-[48px] min-w-[56px] flex-col items-center justify-center gap-0.5 px-2 py-1 text-[11px] font-medium transition-all',
-          isActive
-            ? 'text-emerald-600 dark:text-emerald-400'
-            : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
-        )}
+        className="group flex h-[52px] flex-col items-center justify-end gap-0.5 pb-1 outline-none"
       >
-        {isActive && (
-          <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-full bg-emerald-500" />
-        )}
-        <Icon className="h-5 w-5" />
-        <span>{label}</span>
+        <span
+          className={cn(
+            'relative flex h-7 w-14 items-center justify-center rounded-[14px] outline-offset-2 outline-emerald-600 group-focus-visible:outline-2 dark:outline-emerald-400',
+            'motion-safe:transition-colors motion-safe:duration-150',
+            isActive
+              ? 'bg-emerald-600/[0.12] dark:bg-emerald-400/[0.16]'
+              : 'group-active:bg-black/[0.06] dark:group-active:bg-white/[0.06]',
+          )}
+        >
+          <Icon
+            aria-hidden="true"
+            className={cn(
+              'h-[22px] w-[22px]',
+              isActive
+                ? 'fill-emerald-600/20 text-emerald-600 dark:fill-emerald-400/25 dark:text-emerald-400'
+                : 'text-gray-500 dark:text-gray-400',
+            )}
+            strokeWidth={isActive ? 2.25 : 2}
+          />
+          {badge && (
+            <span
+              aria-hidden="true"
+              className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[#F5B23D]"
+              style={{ boxShadow: '0 0 0 2px var(--nav-ring)' }}
+            />
+          )}
+        </span>
+        <span
+          className={cn(
+            LABEL,
+            isActive ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'font-medium text-gray-500 dark:text-gray-400',
+          )}
+        >
+          {label}
+        </span>
       </Link>
     );
   };
 
   return (
     <nav
+      aria-label="Main"
       style={{
         transform: 'translateZ(0)',
         // Hide the nav while the Track sheet is open: iOS Safari's compositor
@@ -54,10 +88,26 @@ export function BottomNav() {
         opacity: isOpen ? 0 : 1,
         pointerEvents: isOpen ? 'none' : 'auto',
         transition: 'opacity 150ms ease-out',
+        paddingBottom: 'var(--nav-pad-bottom)',
       }}
-      className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200 bg-white pb-safe dark:border-gray-700 dark:bg-gray-900"
+      className={cn(
+        'fixed bottom-0 left-0 right-0 z-50 pt-1',
+        // The colour the Track circle's ring and badge rings cut out with.
+        '[--nav-ring:#ffffff] dark:[--nav-ring:rgb(11,17,28)]',
+        // Top hairline as an inset shadow so it doesn't add to the 62px height.
+        'shadow-[inset_0_1px_0_rgba(0,0,0,0.06)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]',
+        'bg-white dark:bg-[rgb(11,17,28)]',
+        'supports-[backdrop-filter:blur(0px)]:bg-white/[0.88] supports-[backdrop-filter:blur(0px)]:backdrop-blur-[16px]',
+        'dark:supports-[backdrop-filter:blur(0px)]:bg-[rgba(11,17,28,0.88)]',
+      )}
     >
-      <div className="mx-auto flex max-w-[640px] items-center justify-around px-2 pt-1.5 pb-1">
+      {/* Content fades out above the bar instead of cutting off hard. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-full h-10 bg-gradient-to-b from-transparent to-[rgba(249,250,251,0.9)] dark:to-[rgba(7,11,18,0.9)]"
+      />
+      {/* relative z-10: paint above the fade, which would otherwise cover the raised Track circle. */}
+      <div className="relative z-10 mx-auto grid max-w-[480px] grid-cols-5">
         {navItems.slice(0, half).map(link)}
         <TrackButton onTap={() => openTrack()} onLongPress={() => openTrack({ view: 'barcode' })} />
         {navItems.slice(half).map(link)}
@@ -187,12 +237,17 @@ function TrackButton({ onTap, onLongPress }: { onTap: () => void; onLongPress: (
         WebkitUserSelect: 'none',
         userSelect: 'none',
       }}
-      className="-mt-1 flex flex-col items-center gap-0.5 outline-none"
+      className="flex h-[52px] flex-col items-center justify-end gap-0.5 pb-1 outline-none"
     >
-      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500 shadow-lg shadow-emerald-500/30 transition-transform active:scale-95 [button:focus-visible_&]:ring-2 [button:focus-visible_&]:ring-emerald-300 [button:focus-visible_&]:ring-offset-2 [button:focus-visible_&]:ring-offset-gray-900">
-        <Plus className="h-6 w-6 text-gray-950" strokeWidth={2.5} />
+      <span
+        className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[26px] bg-emerald-500 outline-offset-2 outline-emerald-600 motion-safe:transition-transform active:scale-95 dark:outline-emerald-400 [button:focus-visible_&]:outline-2"
+        // No ring in the bar colour: the bar is translucent, so a solid ring
+        // showed as a dark halo. Just the green glow.
+        style={{ boxShadow: '0 6px 16px rgba(16, 185, 129, 0.35)' }}
+      >
+        <Plus aria-hidden="true" className="h-[26px] w-[26px] text-[#04140E]" strokeWidth={2.6} />
       </span>
-      <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Track</span>
+      <span className={`${LABEL} shrink-0 font-semibold text-gray-500 dark:text-gray-400`}>Track</span>
     </button>
   );
 }

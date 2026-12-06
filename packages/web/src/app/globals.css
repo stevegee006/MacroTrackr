@@ -1,6 +1,23 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Bottom nav (BottomNav.tsx): 4px top + 52px items + bottom padding that
+   clears the home indicator. --nav-h is the bar's full height; pages and
+   the toast sit above it plus the Track circle's rise. */
+/* Keep the scrollbar's space on every page, so the centred layout doesn't
+   jump 7px between pages that scroll (Trends, Plans) and ones that don't
+   (desktop browsers; iOS scrollbars overlay and take no space). */
+html {
+  scrollbar-gutter: stable;
+}
+
+:root {
+  /* Safe area minus 10px: 24px under the labels on an iPhone (the spec's
+     minus 20px sat too close to the home indicator); 6px with none. */
+  --nav-pad-bottom: max(6px, calc(env(safe-area-inset-bottom, 0px) - 10px));
+  --nav-h: calc(56px + var(--nav-pad-bottom));
+}
+
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0.5rem);
 }

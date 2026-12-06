@@ -98,7 +98,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             style={
               sheetOpen
                 ? { paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }
-                : { paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 5.5rem)' }
+                : { paddingBottom: 'calc(var(--nav-h) + 1.5rem)' }
             }
           >
             {toast && (

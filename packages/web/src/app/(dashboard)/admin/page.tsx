@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Spinner';
 import { DuplicateFoodsCard } from '@/components/admin/DuplicateFoodsCard';
+import { BackLink, SwipeBack } from '@/components/layout/SwipeBack';
 import { Trash2, Loader2, Users, UtensilsCrossed, BarChart3, Brain, ChevronLeft, ChevronRight, Shield, Pencil, Plus, X, KeyRound, Copy, Check, Settings, UserPlus, Upload, ChevronDown } from 'lucide-react';
 import type { ParsedFoodItem } from '@macrotracker/shared';
 
@@ -71,6 +72,17 @@ interface PaginatedResponse<T> {
 }
 
 export default function AdminPage() {
+  return (
+    <SwipeBack to="/profile/settings">
+      <div className="-mb-4">
+        <BackLink href="/profile/settings" label="Settings" />
+      </div>
+      <AdminContent />
+    </SwipeBack>
+  );
+}
+
+function AdminContent() {
   const { user } = useAuth();
   const [tab, setTab] = useState<Tab>('stats');
 

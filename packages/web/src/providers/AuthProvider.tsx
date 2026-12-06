@@ -1,7 +1,9 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { ApiError, apiFetch, setAccessToken, setRefreshToken, getRefreshToken, refreshSession } from '@/lib/api-client';
+import { forgetServer, loadServer } from '@/lib/server';
 import type { User } from '@macrotracker/shared';
 
 interface AuthTokens {
@@ -26,6 +28,10 @@ interface AuthContextType {
   connectionError: boolean;
   /** Try resuming the session again after a connection error. */
   retrySession: () => Promise<void>;
+  /** iOS app: a server was just picked on /connect; carry on to sign-in. */
+  serverConnected: () => void;
+  /** iOS app: sign out, forget the server and go back to the picker. */
+  switchServer: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -35,6 +41,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   const [connectionError, setConnectionError] = useState(false);
+  // iOS app with no server picked yet (clean install, or "Use another
+  // server"): stay "loading" so no page redirects, and show the picker.
+  const [needsServer, setNeedsServer] = useState(false);
+  const router = useRouter();
+  const pathname = usePathname();
 
   // Only a 401 means the session is really gone; a network error or a server
   // restart must not sign the user out.
@@ -77,8 +88,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshUser]);
 
   useEffect(() => {
-    resumeSession().finally(() => setIsLoading(false));
+    (async () => {
+      if (!(await loadServer())) {
+        setNeedsServer(true);
+        return;
+      }
+      await resumeSession();
+      setIsLoading(false);
+    })().catch(() => setIsLoading(false));
   }, [resumeSession]);
+
+  useEffect(() => {
+    if (needsServer && !pathname?.startsWith('/connect')) router.replace('/connect');
+  }, [needsServer, pathname, router]);
+
+  const serverConnected = useCallback(() => {
+    setNeedsServer(false);
+    setConnectionError(false);
+    setIsLoading(false);
+    router.replace('/login');
+  }, [router]);
 
   const retrySession = useCallback(async () => {
     setIsLoading(true);
@@ -134,8 +163,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   };
 
+  const switchServer = async () => {
+    await logout();
+    await forgetServer();
+    setConnectionError(false);
+    setIsLoading(true);
+    setNeedsServer(true);
+  };
+
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, loginWithTokens, register, logout, refreshUser, connectionError, retrySession }}>
+    <AuthContext.Provider value={{ user, isLoading, login, loginWithTokens, register, logout, refreshUser, connectionError, retrySession, serverConnected, switchServer }}>
       {children}
     </AuthContext.Provider>
   );

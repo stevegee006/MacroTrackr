@@ -16,14 +16,11 @@ const config: CapacitorConfig = {
     // leaving ~30px white strips at both ends of every screen.
     contentInset: 'never',
   },
-  // Serve bundled web assets as if they came from the real web origin.
-  // Changes only the Origin header the WKWebView sends when calling the
-  // API; the bundle still loads from local files. This lets the Fastify
-  // CORS allowlist (which already accepts https://macros.geehive.com)
-  // accept requests from the native app without any server change.
+  // No server here: one App Store build talks to every self-hosted server,
+  // picked on first launch (lib/server.ts). The app keeps Capacitor's
+  // default origin, capacitor://localhost, which every MacroTrackr API
+  // accepts (api/src/config/cors.ts).
   server: {
-    hostname: 'macros.geehive.com',
-    iosScheme: 'https',
     androidScheme: 'https',
   },
   plugins: {

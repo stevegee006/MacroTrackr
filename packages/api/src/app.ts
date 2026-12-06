@@ -68,7 +68,12 @@ export async function buildApp() {
   });
 
   // Health checks
-  app.get('/health', async () => ({ status: 'ok' }));
+  // `app` lets the iOS app's server picker tell a MacroTrackr API apart
+  // from anything else answering at an address. Also under /api/v1, for
+  // servers that proxy only the API path.
+  const health = async () => ({ status: 'ok', app: 'macrotrackr' });
+  app.get('/health', health);
+  app.get('/api/v1/health', health);
   app.get('/health/ready', async () => {
     await app.prisma.$queryRaw`SELECT 1`;
     await app.redis.ping();

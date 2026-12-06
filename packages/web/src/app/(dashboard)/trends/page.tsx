@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, RefreshCw, Ruler, TrendingUp } from 'lucide-react';
+import { ChevronDown, Loader2, RefreshCw, Ruler, TrendingUp } from 'lucide-react';
 import type { BodyMeasurement, MacroPlan, MacroTotals } from '@macrotracker/shared';
 import { apiFetch } from '@/lib/api-client';
 import { Card } from '@/components/ui/Card';
@@ -21,6 +21,8 @@ import { CalorieChart } from '@/components/trends/CalorieChart';
 import { MacroGrid } from '@/components/trends/MacroGrid';
 import { LineChart } from '@/components/trends/LineChart';
 import { useHealthBodySync } from '@/hooks/useHealthKit';
+import { MeasurementsTab } from '@/components/body/Measurements';
+import { PhotosTab } from '@/components/body/ProgressPhotos';
 
 type TrendsTab = 'nutrition' | 'measurements';
 
@@ -277,8 +279,31 @@ export default function TrendsPage() {
               ))}
             </>
           )}
+
+          <BodySection title="Measurement log" note="Weigh-ins, body fat and circumferences">
+            <MeasurementsTab />
+          </BodySection>
+          <BodySection title="Progress photos">
+            <PhotosTab />
+          </BodySection>
         </div>
       )}
     </div>
+  );
+}
+
+/** Collapsible block under the Body charts; closed so the charts stay first. */
+function BodySection({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <details className="group">
+      <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-2 rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-700/60 dark:bg-gray-900/80 [&::-webkit-details-marker]:hidden">
+        <span>
+          <span className="block text-[15px] font-semibold text-gray-900 dark:text-gray-100">{title}</span>
+          {note && <span className="block text-xs text-gray-600 dark:text-gray-300">{note}</span>}
+        </span>
+        <ChevronDown className="h-5 w-5 shrink-0 text-gray-500 transition-transform group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="mt-3 space-y-4">{children}</div>
+    </details>
   );
 }

@@ -107,6 +107,16 @@ const plistAdditions = [
     key: 'ITSAppUsesNonExemptEncryption',
     value: '<false/>',
   },
+  {
+    // The server picker accepts plain http:// for home-network servers
+    // (192.168.x.x, *.local); internet servers must use HTTPS. Added only
+    // when the key is missing: edit it by hand in Info.plist otherwise.
+    key: 'NSAppTransportSecurity',
+    value: `<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>`,
+  },
 ];
 
 // Home-screen quick actions. iOS shows these when the user long-presses the

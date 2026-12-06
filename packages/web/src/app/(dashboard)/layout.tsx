@@ -10,12 +10,15 @@ import { useTutorial } from '@/hooks/useTutorial';
 import { ToastProvider } from '@/providers/ToastProvider';
 import { TrackProvider } from '@/components/track/TrackProvider';
 import { useHealthBodySync } from '@/hooks/useHealthKit';
+import { currentServerHost, isNativeApp } from '@/lib/server';
+import { useTrackPreviousPath } from '@/components/layout/SwipeBack';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, isLoading, connectionError, retrySession } = useAuth();
+  const { user, isLoading, connectionError, retrySession, switchServer } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const tutorial = useTutorial();
+  useTrackPreviousPath();
 
   useEffect(() => {
     // A connection error keeps the stored session: show Retry, not login.
@@ -75,6 +78,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <p className="text-sm text-gray-600 dark:text-gray-300">
           You&apos;re still signed in. Check your connection and try again.
         </p>
+        {isNativeApp() && currentServerHost() && (
+          <p className="text-sm text-gray-500 dark:text-gray-400">Server: {currentServerHost()}</p>
+        )}
         <button
           type="button"
           onClick={() => void retrySession()}
@@ -82,6 +88,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         >
           Try again
         </button>
+        {isNativeApp() && (
+          <button
+            type="button"
+            onClick={() => void switchServer()}
+            className="min-h-[44px] px-4 text-sm font-semibold text-emerald-600 dark:text-emerald-400"
+          >
+            Use another server
+          </button>
+        )}
       </div>
     );
   }

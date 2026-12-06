@@ -68,37 +68,38 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'trends',
     title: 'Track Your Trends',
-    body: 'Nutrition shows your calories against target and which macros you hit, over 7, 30 or 90 days. Body charts your weight, body fat and measurements, including readings from Apple Health on iPhone.',
+    body: 'Nutrition shows your calories against target and which macros you hit, over 7, 30 or 90 days. Body charts your weight, body fat and measurements, including readings from Apple Health on iPhone. Your measurement log and progress photos live under the Body charts.',
     targetKey: 'trends-tabs',
     placement: 'bottom',
     route: '/trends',
   },
 
-  // ── Nutrition / AI ──
+  // ── Plans ──
   {
     id: 'macro-plan',
-    title: 'AI Macro & Meal Plans',
-    body: 'Generate personalized macro targets and full meal plans with recipes using AI. Supports OpenAI, Anthropic, and Gemini \u2014 bring your own API key (set it up in Profile \u2192 Settings).',
+    title: 'Your Plans',
+    body: 'Your active plan sets your daily targets. Make a new plan by hand or with AI, and build meal plans by hand, with AI or from Mealie. AI uses your own OpenAI, Anthropic or Gemini key: add it in Profile \u2192 Settings.',
     targetKey: 'macro-plan-header',
     placement: 'bottom',
-    route: '/nutrition',
+    route: '/plans',
   },
 
   // ── Profile ──
   {
     id: 'profile-settings',
-    title: 'Profile & Biometrics',
-    body: 'Set up your height, birthday, sex, activity level, and goals. Your weight is tracked automatically from the Measurements tab.',
-    targetKey: 'profile-tab-bar',
+    title: 'About You',
+    body: 'Set your height, age, sex and activity level here; they shape AI plans. Your goal comes from your active plan, and your weight from your latest weigh-in. Tap Log weight to add one.',
+    targetKey: 'profile-about',
     placement: 'bottom',
     route: '/profile',
   },
   {
-    id: 'body-tracking',
-    title: 'Body Measurements',
-    body: 'Switch to Measurements to log weigh-ins, body fat %, lean mass, and 12 body circumference measurements. Your latest weight auto-syncs to your profile. Track progress photos in the Photos tab!',
-    targetKey: 'bio-sub-tabs',
+    id: 'settings',
+    title: 'Settings',
+    body: 'The gear opens Settings: security, AI keys, units, dark mode, Mealie, export and this tour.',
+    targetKey: 'profile-settings-link',
     placement: 'bottom',
+    route: '/profile',
   },
 
   // ── Sharing ──

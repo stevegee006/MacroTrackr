@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { MealieImportModal } from '@/components/meal-plan/MealieImportModal';
+import { Sheet } from '@/components/ui/Sheet';
 import type { MealPlan, MealPlanData, MealPlanMeal, UserSettings } from '@macrotracker/shared';
 import { MEAL_TYPE_LABELS } from '@macrotracker/shared';
 import { Trash2, Loader2, Pencil, X, RefreshCw, Plus, Minus, ChefHat } from 'lucide-react';
@@ -65,6 +66,8 @@ function emptyMeal(): MealForm {
 export default function MealPlanContent() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<Tab>('manual');
+  // "+ New meal plan" opens the create forms in a sheet.
+  const [creating, setCreating] = useState(false);
 
   // AI tab state
   const [durationDays, setDurationDays] = useState<1 | 3 | 7>(1);
@@ -120,7 +123,10 @@ export default function MealPlanContent() {
           },
         }),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['meal-plans'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['meal-plans'] });
+      setCreating(false);
+    },
   });
 
   const createManualMutation = useMutation({
@@ -132,6 +138,7 @@ export default function MealPlanContent() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['meal-plans'] });
       resetManualBuilder();
+      setCreating(false);
     },
   });
 
@@ -502,7 +509,22 @@ export default function MealPlanContent() {
   const step1Valid = manualName.trim().length > 0 && parseInt(manualDuration) > 0;
 
   return (
-    <div className="space-y-6">
+    <section className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">Meal plans</h2>
+        <Button size="sm" onClick={() => setCreating(true)}>
+          <Plus className="mr-1 h-4 w-4" aria-hidden /> New meal plan
+        </Button>
+      </div>
+
+      <Sheet
+        open={creating}
+        onClose={() => setCreating(false)}
+        label="New meal plan"
+        size="tall"
+        header={<h2 className="pb-3 text-xl font-bold text-gray-900 dark:text-gray-100">New meal plan</h2>}
+      >
+      <div className="space-y-4 pb-2">
       {/* Tab toggle */}
       <div className="flex rounded-lg bg-gray-100 dark:bg-gray-800 p-1">
         <button
@@ -853,14 +875,16 @@ export default function MealPlanContent() {
         </Card>
       )}
 
+      </div>
+      </Sheet>
+
       {/* Plans list */}
-      <h2 className="text-lg font-semibold">Your Meal Plans</h2>
 
       {isLoading ? (
         <div className="flex justify-center py-8"><Spinner /></div>
       ) : plans?.data.length === 0 ? (
         <Card className="py-6 text-center text-gray-500 dark:text-gray-400">
-          No meal plans yet. Create your first one above!
+          No meal plans yet. Tap New meal plan to build one or have AI generate it.
         </Card>
       ) : (
         <div className="space-y-3">
@@ -1057,7 +1081,7 @@ export default function MealPlanContent() {
           onImport={onMealieImport}
         />
       )}
-    </div>
+    </section>
   );
 }
 

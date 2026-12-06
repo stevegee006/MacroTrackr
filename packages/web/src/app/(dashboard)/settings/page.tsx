@@ -1,5 +1,5 @@
-import { redirect } from 'next/navigation';
+import { ClientRedirect } from '@/components/layout/ClientRedirect';
 
-export default function SettingsPage() {
-  redirect('/profile');
+export default function SettingsRedirect() {
+  return <ClientRedirect to="/profile/settings" />;
 }

@@ -1,3 +1,5 @@
+import { deriveApiHost } from './server-address';
+
 let apiUrl: string | null = null;
 
 function deriveApiUrl(): string {
@@ -11,17 +13,8 @@ function deriveApiUrl(): string {
   const protocol = window.location.protocol;
 
   if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
-    // Derive a single-level subdomain to stay within wildcard SSL certs.
-    // e.g. macros.geehive.com  →  macros-api.geehive.com
-    //      app.example.com     →  app-api.example.com
-    const parts = hostname.split('.');
-    if (parts.length >= 3) {
-      // Replace the first subdomain segment: "macros" → "macros-api"
-      parts[0] = `${parts[0]}-api`;
-      return `${protocol}//${parts.join('.')}/api/v1`;
-    }
-    // Two-part hostname (e.g. example.com) – prepend api-
-    return `${protocol}//api.${hostname}/api/v1`;
+    // e.g. macros.example.com → macros-api.example.com (see deriveApiHost)
+    return `${protocol}//${deriveApiHost(hostname)}/api/v1`;
   }
 
   return 'http://localhost:4000/api/v1';
@@ -31,6 +24,14 @@ export function getApiUrl(): string {
   if (apiUrl) return apiUrl;
   apiUrl = deriveApiUrl();
   return apiUrl;
+}
+
+/**
+ * The iOS app's server, chosen in the server picker (lib/server.ts). The
+ * app has no built-in server; null goes back to deriving it (web).
+ */
+export function setApiUrl(url: string | null) {
+  apiUrl = url;
 }
 
 let accessToken: string | null = null;

@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { getApiUrl } from '@/lib/api-client';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { usePasskeysSupported } from '@/lib/passkeys';
+import { useAppServerHost } from '@/lib/server';
 import { Eye, EyeOff, KeyRound } from 'lucide-react';
 
 interface SsoProviderInfo {
@@ -27,7 +28,7 @@ interface ProvidersResponse {
 }
 
 export default function LoginPage() {
-  const { login, loginWithTokens } = useAuth();
+  const { login, loginWithTokens, switchServer } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -42,6 +43,7 @@ export default function LoginPage() {
   const [providersLoaded, setProvidersLoaded] = useState(false);
   const [withPassword, setWithPassword] = useState(false);
   const passkeysSupported = usePasskeysSupported();
+  const serverHost = useAppServerHost();
   const [ssoProviders, setSsoProviders] = useState<SsoProviderInfo[]>([]);
   const [signupsEnabled, setSignupsEnabled] = useState(true);
 
@@ -283,6 +285,15 @@ export default function LoginPage() {
         </div>
       )}
       </>
+      )}
+
+      {serverHost && (
+        <p className="mt-4 text-center text-sm text-gray-500 dark:text-gray-400">
+          Server: {serverHost}{' '}
+          <button type="button" onClick={() => void switchServer()} className="font-medium text-emerald-600 hover:underline dark:text-emerald-400">
+            Change
+          </button>
+        </p>
       )}
 
       {signupsEnabled && (

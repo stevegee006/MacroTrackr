@@ -488,4 +488,4 @@ GitHub Actions builds and pushes both Docker images on every push to `main` and 
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -55,6 +55,8 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       API_BASE_URL: ${API_BASE_URL:-http://localhost:4000}
       API_PORT: 4000
+    volumes:
+      - api_data:/app/packages/api/data   # progress photos
     ports:
       - "${API_PORT:-4000}:4000"
 
@@ -74,3 +76,4 @@ services:
 volumes:
   pg_data:
   redis_data:
+  api_data:

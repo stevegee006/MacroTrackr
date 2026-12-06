@@ -1493,9 +1493,9 @@ M7. Remaining TestFlight builds: bump the Build number each time. Build 10
     sheet with macro total, close X in every sheet, larger rings, recipe
     search); the next upload is Build 11. Build 9 (server picker, Phase 4,
     swipe back, recipes) needed the API redeployed (`20261208_recipes`,
-    CORS for `capacitor://localhost`, `/health` `app` field); Build 10's
-    server-side parts (USDA names, brand-aware duplicate check) need a
-    redeploy but no migration.
+    CORS for `capacitor://localhost`, `/health` `app` field). API
+    redeployed for Build 10 (no migration); USDA names and the
+    brand-aware duplicate check confirmed 2026-12-05.
 
 ### Web / backend
 

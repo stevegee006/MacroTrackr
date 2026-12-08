@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { QueryProvider } from '@/providers/QueryProvider';
 import { ThemeProvider } from '@/providers/ThemeProvider';
+import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import { BackgroundDecoration } from '@/components/layout/BackgroundDecoration';
 import { AppSplash } from '@/components/layout/AppSplash';
 import { AppLifecycleHandler } from '@/components/layout/AppLifecycleHandler';
@@ -40,6 +41,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        {/* Dark mode before the first paint (ThemeProvider). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         {/* iOS standalone PWA — Next.js outputs mobile-web-app-capable but iOS needs the apple- prefix */}
         <meta name="apple-mobile-web-app-capable" content="yes" />
         {/* iOS PWA Splash Screens — portrait orientation for all devices */}

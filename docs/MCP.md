@@ -126,7 +126,7 @@ Writes go through the same code as the app, so they show up on every device at o
 - Who the assistant is:
   - **Client ID Metadata Documents.** Claude and ChatGPT identify themselves with an https `client_id`. It is fetched from the public internet only (private, loopback and link-local addresses are refused), at most 5 KB, with a 5 s timeout, and cached for an hour.
   - **Dynamic Client Registration** (RFC 7591), for clients that use it.
-  - Public clients only.
+  - Public clients only (no client secret; PKCE instead). ChatGPT's document prefers `private_key_jwt` but also lists `none`, which it uses with this server.
 - The sign-in itself:
   - PKCE with S256 only;
   - the redirect must match exactly; a loopback redirect may use any port, for Claude Code;

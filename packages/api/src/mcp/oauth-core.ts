@@ -59,6 +59,19 @@ export function sameResource(a: string, b: string): boolean {
 }
 
 /**
+ * Whether a client's metadata lets it sign in as a public client (no
+ * client authentication, PKCE only), the only kind this server takes.
+ * ChatGPT's document prefers private_key_jwt in the singular field but
+ * lists "none" in token_endpoint_auth_methods_supported, and uses "none"
+ * when that's all the server offers. Neither field means "none".
+ */
+export function allowsPublicClient(doc: Record<string, unknown>): boolean {
+  const list = doc.token_endpoint_auth_methods_supported;
+  if (Array.isArray(list) && list.includes('none')) return true;
+  return (doc.token_endpoint_auth_method ?? 'none') === 'none';
+}
+
+/**
  * Addresses a Client ID Metadata Document may not be fetched from: this
  * machine, the LAN, and anything else that isn't the public internet.
  */

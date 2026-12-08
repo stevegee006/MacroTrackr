@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import dns from 'dns';
 import https from 'https';
 import type { FastifyInstance } from 'fastify';
-import { acceptableRedirect, isPrivateAddress } from './oauth-core.js';
+import { acceptableRedirect, allowsPublicClient, isPrivateAddress } from './oauth-core.js';
 
 // Who an assistant is. Two ways in, as Claude and ChatGPT support them:
 // - Client ID Metadata Documents: the client_id is an https URL whose JSON
@@ -43,8 +43,7 @@ function cleanRedirects(raw: unknown): string[] {
 
 /** RFC 7591 registration. */
 export async function registerClient(fastify: FastifyInstance, body: Record<string, unknown>): Promise<OAuthClient> {
-  const method = body.token_endpoint_auth_method ?? 'none';
-  if (method !== 'none') throw new ClientError('Only public clients (token_endpoint_auth_method "none") are supported');
+  if (!allowsPublicClient(body)) throw new ClientError('Only public clients (token_endpoint_auth_method "none") are supported');
   const grants = Array.isArray(body.grant_types) ? body.grant_types.map(String) : ['authorization_code'];
   if (grants.some((g) => g !== 'authorization_code' && g !== 'refresh_token')) {
     throw new ClientError('Only the authorization_code and refresh_token grants are supported');
@@ -111,7 +110,7 @@ async function metadataClient(fastify: FastifyInstance, url: string): Promise<OA
   if (u.protocol !== 'https:' || u.pathname === '/' || u.hash || u.username) throw new ClientError('client_id must be an https URL with a path');
   const doc = (await fetchSmallJson(url)) as Record<string, unknown>;
   if (!doc || doc.client_id !== url) throw new ClientError('client_id document does not name itself');
-  if ((doc.token_endpoint_auth_method ?? 'none') !== 'none') throw new ClientError('Only public clients are supported');
+  if (!allowsPublicClient(doc)) throw new ClientError('Only public clients are supported (token_endpoint_auth_method "none")');
   const client: OAuthClient = {
     clientId: url,
     name: cleanName(doc.client_name, u.hostname),

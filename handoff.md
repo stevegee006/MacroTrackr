@@ -1282,7 +1282,11 @@ Ordered roughly by damage-per-effort of ignoring them.
     row whose access and refresh tokens rotate in place. Tools call the
     services directly with the token's user, so their numbers are the
     app's. When testing by hand, a JSON-RPC POST needs `Accept:
-    application/json, text/event-stream` or the SDK answers 406.
+    application/json, text/event-stream` or the SDK answers 406. ChatGPT's
+    Client ID Metadata Document (`chatgpt.com/oauth/client.json`) says
+    `token_endpoint_auth_method: private_key_jwt` but lists `none` in
+    `token_endpoint_auth_methods_supported`; `allowsPublicClient` reads the
+    list, or ChatGPT gets "Only public clients are supported".
 ---
 
 ## Recent work log (this session)

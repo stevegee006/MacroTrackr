@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { describe, expect, it } from 'vitest';
-import { acceptableRedirect, isPrivateAddress, redirectMatches, sameResource, verifyPkce } from './oauth-core';
+import { acceptableRedirect, allowsPublicClient, isPrivateAddress, redirectMatches, sameResource, verifyPkce } from './oauth-core';
 
 describe('verifyPkce', () => {
   const verifier = crypto.randomBytes(32).toString('base64url');
@@ -51,4 +51,24 @@ describe('isPrivateAddress', () => {
   it.each(['1.1.1.1', '160.79.104.10', '2606:4700::1111', '::ffff:8.8.8.8'])('allows %s', (ip) =>
     expect(isPrivateAddress(ip)).toBe(false),
   );
+});
+
+describe('allowsPublicClient', () => {
+  it("takes ChatGPT's document: prefers private_key_jwt, lists none", () => {
+    expect(
+      allowsPublicClient({
+        client_id: 'https://chatgpt.com/oauth/client.json',
+        token_endpoint_auth_method: 'private_key_jwt',
+        token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+      }),
+    ).toBe(true);
+  });
+  it('takes none, or no method at all', () => {
+    expect(allowsPublicClient({ token_endpoint_auth_method: 'none' })).toBe(true);
+    expect(allowsPublicClient({})).toBe(true);
+  });
+  it('refuses a client that can only authenticate', () => {
+    expect(allowsPublicClient({ token_endpoint_auth_method: 'private_key_jwt' })).toBe(false);
+    expect(allowsPublicClient({ token_endpoint_auth_method: 'client_secret_basic', token_endpoint_auth_methods_supported: ['client_secret_basic'] })).toBe(false);
+  });
 });

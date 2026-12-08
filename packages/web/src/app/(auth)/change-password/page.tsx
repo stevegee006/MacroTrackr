@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/providers/AuthProvider';
+import { takeNext } from '@/lib/next-path';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
@@ -38,7 +39,7 @@ export default function ChangePasswordPage() {
         body: JSON.stringify({ currentPassword, newPassword }),
       });
       await refreshUser();
-      router.push('/dashboard');
+      router.push(takeNext());
     } catch (err: any) {
       setError(err.message || 'Failed to change password');
     } finally {

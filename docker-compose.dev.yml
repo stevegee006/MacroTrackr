@@ -9,6 +9,16 @@ services:
       NODE_ENV: development
     command: pnpm --filter @macrotracker/api dev
 
+  mcp:
+    build:
+      target: development
+    volumes:
+      - ./packages/api/src:/app/packages/api/src
+      - ./packages/shared/src:/app/packages/shared/src
+    environment:
+      NODE_ENV: development
+    command: pnpm --filter @macrotracker/api dev:mcp
+
   web:
     build:
       target: development

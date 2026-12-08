@@ -39,6 +39,7 @@ It's built for logging a food on a phone, one-handed, at a restaurant table or i
 - **Recipes:** build a recipe from ingredients once, then log it by the serving.
 - **AI (bring your own key):** macro plans, meal plans, nutrition label scanning and macro estimates from text, with OpenAI, Anthropic or Gemini.
 - **Body tracking:** weight, body fat, measurements, encrypted progress photos and trend charts.
+- **AI assistants (MCP):** connect Claude, ChatGPT or Claude Code to read your log, get feedback and log by chat, with per-area permissions. See [docs/MCP.md](docs/MCP.md).
 - **iOS app:** native barcode scanner with torch, and Apple Health sync. One app connects to any MacroTrackr server.
 - **Self-hosted and multi-user:** Docker Compose, an admin panel, Google, OIDC or SAML sign-in, and passkeys on the web.
 
@@ -111,7 +112,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    environment:
+    environment: &api-env
       NODE_ENV: production
       DATABASE_URL: postgresql://macrotracker:${POSTGRES_PASSWORD:-changeme}@db:5432/macrotracker
       REDIS_URL: redis://redis:6379
@@ -130,6 +131,14 @@ services:
     ports:
       - "${API_PORT:-4000}:4000"
 
+  # AI assistants (docs/MCP.md). Leave this service out to turn them off.
+  mcp:
+    image: geaves006/macrotrackr-mcp:latest
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment: *api-env
+
   web:
     image: geaves006/macrotrackr-web:latest
     restart: unless-stopped
@@ -137,6 +146,7 @@ services:
       - api
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+      MCP_URL: http://mcp:3100   # where the web container forwards /mcp
     ports:
       - "${WEB_PORT:-3000}:3000"
 
@@ -216,7 +226,7 @@ docker compose pull && docker compose up -d
 
 ### Behind a reverse proxy
 
-Serve the web app and the API on their own hostnames (as in the table above) over HTTPS, and set the three URL variables to match. AI requests can take a minute or more, so raise the proxy's read timeout for the API host.
+Serve the web app and the API on their own hostnames (as in the table above) over HTTPS, and set the three URL variables to match. AI requests can take a minute or more, so raise the proxy's read timeout for the API host. AI assistants connect at `https://<web host>/mcp`: the web container forwards `/mcp`, `/oauth/` and `/.well-known/oauth-*` to the `mcp` container, so proxy the whole web host with `Host` and `X-Forwarded-Proto` passed through ([docs/MCP.md](docs/MCP.md)).
 
 ---
 
@@ -282,6 +292,7 @@ Run `pnpm install && pnpm cap:sync` again after every pull. `scripts/ios-configu
 - Macro estimates from a description
 - OpenAI, Anthropic or Gemini
 - Keys encrypted at rest (AES-256-GCM)
+- MCP server for Claude, ChatGPT and Claude Code: feedback on your log, logging by chat ([docs/MCP.md](docs/MCP.md))
 
 </td>
 <td>
@@ -471,6 +482,8 @@ pnpm dev           # Start everything via Turborepo
 | **ProgressPhoto** | Encrypted photo files, date, notes |
 | **MacroPlan** | AI or manual calorie and macro targets |
 | **MealPlan** | Daily meals, recipes and macros as structured JSON |
+| **StreakRecovery** | Missed days covered by a streak recovery token |
+| **ApiToken** | AI assistant tokens and connector connections (hashed, scoped) |
 
 ---
 

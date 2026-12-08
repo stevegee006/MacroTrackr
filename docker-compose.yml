@@ -42,7 +42,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    environment:
+    environment: &api-env
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-macrotracker}:${POSTGRES_PASSWORD:-changeme}@db:5432/${POSTGRES_DB:-macrotracker}
       REDIS_URL: redis://redis:6379
@@ -61,6 +61,26 @@ services:
     ports:
       - "${API_PORT:-4000}:4000"
 
+  # AI assistants (docs/MCP.md): /mcp and the connector sign-in. The web
+  # container forwards those paths here, so the address is on the web domain.
+  # Delete this service to turn AI assistant access off.
+  mcp:
+    build:
+      context: .
+      dockerfile: packages/api/Dockerfile
+      target: mcp
+    container_name: macrotracker-mcp
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+    environment: *api-env
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/mcp/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   web:
     build:
       context: .
@@ -71,6 +91,7 @@ services:
       - api
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+      MCP_URL: http://mcp:3100   # empty turns the AI assistant paths off
     ports:
       - "${WEB_PORT:-3000}:3000"
 

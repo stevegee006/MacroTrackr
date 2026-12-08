@@ -6,6 +6,7 @@ import type { UserSettings } from '@macrotracker/shared';
 import {
   Activity,
   BookOpen,
+  Bot,
   Download,
   GraduationCap,
   MessageSquare,
@@ -27,13 +28,15 @@ import { SecurityTab } from '@/components/settings/SecuritySettings';
 import { AI_PROVIDERS, SettingsTab } from '@/components/settings/AppSettings';
 import { ExportCard, FEEDBACK_URL, restartTutorial } from '@/components/settings/DataCards';
 import { AppleHealthCard } from '@/components/health/AppleHealthCard';
+import { AiAssistantsPanel } from '@/components/settings/AiAssistants';
 import { BackLink, SwipeBack } from '@/components/layout/SwipeBack';
 
-type Panel = 'security' | 'ai' | 'units' | 'health' | 'mealie' | 'export';
+type Panel = 'security' | 'ai' | 'assistants' | 'units' | 'health' | 'mealie' | 'export';
 
 const PANEL_TITLES: Record<Panel, string> = {
   security: 'Security',
   ai: 'AI provider and keys',
+  assistants: 'AI assistants',
   units: 'Units and timezone',
   health: 'Apple Health',
   mealie: 'Mealie',
@@ -93,6 +96,7 @@ export default function SettingsPage() {
       <RowGroup title="Account">
         <Row icon={<Shield className={ICON} />} label="Security" note="Password and sign-in methods" onClick={() => setPanel('security')} />
         <Row icon={<Sparkles className={ICON} />} label="AI provider and keys" value={providerName} onClick={() => setPanel('ai')} />
+        <Row icon={<Bot className={ICON} />} label="AI assistants" note="Claude, ChatGPT and other MCP clients" onClick={() => setPanel('assistants')} />
         <Row icon={<Ruler className={ICON} />} label="Units and timezone" value={unitsValue} onClick={() => setPanel('units')} />
         <Row
           icon={<Moon className={ICON} />}
@@ -129,6 +133,7 @@ export default function SettingsPage() {
           {(panel === 'ai' || panel === 'units' || panel === 'mealie') && <SettingsTab section={panel} />}
           {panel === 'health' && <AppleHealthCard />}
           {panel === 'export' && <ExportCard />}
+          {panel === 'assistants' && <AiAssistantsPanel />}
         </div>
       </Sheet>
     </div>

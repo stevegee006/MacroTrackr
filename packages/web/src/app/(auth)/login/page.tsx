@@ -11,6 +11,7 @@ import { getApiUrl } from '@/lib/api-client';
 import { startAuthentication } from '@simplewebauthn/browser';
 import { usePasskeysSupported } from '@/lib/passkeys';
 import { useAppServerHost } from '@/lib/server';
+import { takeNext } from '@/lib/next-path';
 import { Eye, EyeOff, KeyRound } from 'lucide-react';
 
 interface SsoProviderInfo {
@@ -71,7 +72,7 @@ export default function LoginPage() {
       if (result.mustChangePassword) {
         router.push('/change-password');
       } else {
-        router.push('/dashboard');
+        router.push(takeNext());
       }
     } catch (err: any) {
       setError(err.message || 'Login failed');
@@ -114,7 +115,7 @@ export default function LoginPage() {
       const { data: tokens } = await verifyRes.json();
 
       await loginWithTokens(tokens.accessToken, tokens.refreshToken);
-      router.push('/dashboard');
+      router.push(takeNext());
     } catch (err: any) {
       // Closing the prompt isn't worth an error message.
       if (err.name !== 'NotAllowedError' && err.name !== 'AbortError') {

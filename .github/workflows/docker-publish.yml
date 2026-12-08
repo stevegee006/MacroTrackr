@@ -17,8 +17,13 @@ jobs:
         include:
           - package: api
             dockerfile: packages/api/Dockerfile
+            target: production
+          - package: mcp
+            dockerfile: packages/api/Dockerfile
+            target: mcp
           - package: web
             dockerfile: packages/web/Dockerfile
+            target: production
 
     steps:
       - name: Checkout
@@ -62,7 +67,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          target: production
+          target: ${{ matrix.target }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

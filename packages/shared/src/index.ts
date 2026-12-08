@@ -18,6 +18,7 @@ export * from './constants/adherence.js';
 export * from './constants/food-dedupe.js';
 export * from './constants/recipe.js';
 export * from './constants/streak.js';
+export * from './constants/mcp.js';
 
 // Validation schemas
 export * from './validation/user.schema.js';

@@ -13,6 +13,8 @@ const envSchema = z.object({
   USDA_FDC_API_KEY: z.string().optional(),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
   API_BASE_URL: z.string().default('http://localhost:4000'),
+  // The AI assistant container's port (mcp-main.ts, docs/MCP.md).
+  MCP_PORT: z.coerce.number().default(3100),
 });
 
 export type Env = z.infer<typeof envSchema>;

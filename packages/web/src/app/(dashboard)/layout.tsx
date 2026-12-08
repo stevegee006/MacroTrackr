@@ -13,6 +13,7 @@ import { Celebrations } from '@/components/celebrations/Celebrations';
 import { useHealthBodySync } from '@/hooks/useHealthKit';
 import { currentServerHost, isNativeApp } from '@/lib/server';
 import { useTrackPreviousPath } from '@/components/layout/SwipeBack';
+import { rememberNext } from '@/lib/next-path';
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading, connectionError, retrySession, switchServer } = useAuth();
@@ -24,6 +25,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     // A connection error keeps the stored session: show Retry, not login.
     if (!isLoading && !user && !connectionError) {
+      // Come back here after signing in (an assistant's /authorize sign-in).
+      if (window.location.pathname.startsWith('/authorize')) rememberNext(window.location.pathname + window.location.search);
       router.replace('/login');
     }
   }, [user, isLoading, connectionError, router]);

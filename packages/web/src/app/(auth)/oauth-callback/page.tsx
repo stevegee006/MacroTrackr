@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { setAccessToken, setRefreshToken, getApiUrl } from '@/lib/api-client';
 import { useAuth } from '@/providers/AuthProvider';
+import { takeNext } from '@/lib/next-path';
 import { Spinner } from '@/components/ui/Spinner';
 
 function OAuthCallbackInner() {
@@ -39,7 +40,7 @@ function OAuthCallbackInner() {
         return refreshUser();
       })
       .then(() => {
-        router.replace('/dashboard');
+        router.replace(takeNext());
       })
       .catch(() => {
         router.replace('/login');

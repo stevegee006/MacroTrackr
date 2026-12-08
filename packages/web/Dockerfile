@@ -37,6 +37,9 @@ FROM base AS production
 COPY --from=build /app/packages/web/.next/standalone ./
 COPY --from=build /app/packages/web/.next/static ./packages/web/.next/static
 COPY --from=build /app/packages/web/public ./packages/web/public
+# Front door: Next.js plus forwarding the AI assistant paths to the mcp
+# container (serve.mjs, docs/MCP.md).
+COPY packages/web/serve.mjs packages/web/mcp-paths.mjs ./
 EXPOSE 3000
 ENV PORT=3000
-CMD ["node", "packages/web/server.js"]
+CMD ["node", "serve.mjs"]

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/providers/AuthProvider';
+import { takeNext } from '@/lib/next-path';
 import { getApiUrl } from '@/lib/api-client';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -49,7 +50,7 @@ export default function RegisterPage() {
     setIsLoading(true);
     try {
       await register(email, password, displayName || undefined);
-      router.push('/dashboard');
+      router.push(takeNext());
     } catch (err: any) {
       setError(err.message || 'Registration failed');
     } finally {

@@ -381,6 +381,10 @@ and `process.exit(1)` **at import time** if anything is missing.
 | `API_BASE_URL` | no | def `http://localhost:4000`; drives OAuth/SSO callback URLs |
 | `GOOGLE_CLIENT_ID` / `_SECRET` | no | both required together or the whole OAuth plugin no-ops |
 | `USDA_FDC_API_KEY` | no | Actively used by the external food search. Admin can also set it via `AppConfig` |
+| `MCP_PORT` | no | def 3100; the **mcp** container's port (`mcp-main.ts`). docs/MCP.md |
+
+The web container reads `MCP_URL` (def `http://mcp:3100`; empty turns the
+forwarding off) in `serve.mjs`, at run time.
 
 `DATA_DIR` (progress photos) is read straight from `process.env` in
 `progress-photo.service.ts` with a `'./data'` fallback, relative to the
@@ -1255,6 +1259,30 @@ Ordered roughly by damage-per-effort of ignoring them.
     `/?resume=<path>` and returns there once signed in. Testing the export
     with a normal static server hides this; serve every extensionless path
     as `/index.html` to reproduce it.
+74. **AI assistants (MCP) are their own container, reached through the web
+    domain.** The `mcp` image is the API build with another entry point
+    (`packages/api/Dockerfile` target `mcp`, `src/mcp-main.ts`/`mcp-app.ts`,
+    CI publishes `macrotrackr-mcp`); it runs no migrations, the api
+    container does. The web image's `serve.mjs` runs Next.js on an internal
+    port (3001) and forwards `/mcp`, `/oauth/` and
+    `/.well-known/{oauth-protected-resource,oauth-authorization-server,openid-configuration}`
+    to `MCP_URL`, like openGym's nginx. Not Next.js middleware or route
+    handlers: those break the iOS static export. `next dev` gets the same
+    paths from a dev-only `rewrites()` (to `localhost:3100`, `pnpm --filter
+    @macrotracker/api dev:mcp`). The API keeps the signed-in halves
+    (`/api/v1/oauth/requests|consent`, `/api/v1/api-tokens`, which also
+    returns `meta.mcpUrl = FRONTEND_URL/mcp` for Settings, since the iOS
+    app's own origin is capacitor://localhost); pending requests and codes
+    pass through Redis. Addresses (issuer, resource, the 401's
+    `resource_metadata`) come from the request via `trustProxy`, so `Host`
+    and `X-Forwarded-Proto` must survive both proxies. `/mcp` is rate
+    limited **per token**, not per IP: Anthropic and OpenAI call from
+    shared addresses. Tokens are `mtk_` + 43 chars, stored as SHA-256;
+    revoking deletes the row (there's no `revokedAt`). A connector is one
+    row whose access and refresh tokens rotate in place. Tools call the
+    services directly with the token's user, so their numbers are the
+    app's. When testing by hand, a JSON-RPC POST needs `Accept:
+    application/json, text/event-stream` or the SDK answers 406.
 ---
 
 ## Recent work log (this session)
@@ -1417,6 +1445,27 @@ because the *reasons* are not in the diffs — the what is in `git log`.
   at `/app/data` with `DATA_DIR: /app/data` (7aa68e5, path fixed in
   bb57e15, #71). The live stack already had `photo_data:/app/data`.
 
+### Session 10 — AI assistants / MCP (2026-12-06)
+
+- **iOS black screen after resume fixed** (b2d0f76, #73). Builds 12 and 13
+  uploaded.
+- **MCP server** modelled on openGym (docs/MCP.md, #74): 20 tools (food
+  log, feedback via `get_day`/`review_period`, search incl. OFF/USDA, log
+  food, quick add, edit/delete entries, foods, recipes, weight,
+  measurements, targets), scoped tokens (`ApiToken`, areas food/body/plans
+  at off/see/change), OAuth 2.1 connector sign-in (PKCE S256, DCR + Client
+  ID Metadata Documents, RFC 8707/9207, rotating refresh tokens with reuse
+  detection), consent page `/authorize`, Settings → AI assistants. Login,
+  register, SSO and change-password return to `/authorize` via
+  `lib/next-path.ts`. Runs as its own `mcp` container behind the web
+  domain, like openGym. Verified on a local stack with a scripted
+  connector; **not yet tried with real Claude/ChatGPT** (needs the public
+  web host after the redeploy).
+- **Dark mode kept after iOS restarts.** ThemeProvider saved "light" on its
+  first render; the restart reload (#73) left before the correcting
+  render. It now saves only when changed, and an inline `<head>` script
+  applies the class before paint (`lib/theme.ts`).
+
 ---
 
 ## Current state
@@ -1493,7 +1542,10 @@ Portainer to reach users.
 Live host: `macros.geehive.com`, API on `macros-api.geehive.com`. Reverse
 proxy timeout has been raised to accommodate AI requests.
 
-**All migrations are applied.** No pending schema work.
+**Pending migration:** `20261210_api_tokens` (AI assistants / MCP). Pull and
+redeploy the API to apply it; everything before it is applied. The live
+Portainer stack also needs the new `mcp` service and `MCP_URL` on web
+(`docker-compose.portainer.yml`).
 
 **Confirmed working against real data**: the smart quick-add (frequent
 foods rotate by meal time), dashboard contextual greeting, math input on

@@ -180,3 +180,10 @@ export async function importMeasurements(
 export async function recordProfileWeight(fastify: FastifyInstance, userId: string, date: string, weightKg: number) {
   await fillDay(fastify, userId, date, { weightKg }, true);
 }
+
+/** A weigh-in for `date` (merged into that day's measurement); the profile weight follows the latest. */
+export async function recordWeight(fastify: FastifyInstance, userId: string, date: string, weightKg: number) {
+  const result = await fillDay(fastify, userId, date, { weightKg }, true);
+  await syncProfileWeight(fastify, userId);
+  return result;
+}

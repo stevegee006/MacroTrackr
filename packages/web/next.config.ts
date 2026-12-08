@@ -27,6 +27,23 @@ const nextConfig: NextConfig = isMobile
       output: 'standalone',
       outputFileTracingRoot: path.join(import.meta.dirname, '../../'),
       transpilePackages: ['@macrotracker/shared'],
+      // `next dev` only: the AI assistant paths go to a local MCP server
+      // (pnpm --filter @macrotracker/api dev:mcp). In the Docker image
+      // serve.mjs does this at run time, so MCP_URL needn't be known at build.
+      ...(process.env.NODE_ENV === 'development' && {
+        async rewrites() {
+          const mcp = (process.env.MCP_URL ?? 'http://localhost:3100').replace(/\/+$/, '');
+          return [
+            '/mcp/:path*',
+            '/oauth/:path*',
+            '/.well-known/oauth-protected-resource/:path*',
+            '/.well-known/oauth-authorization-server/:path*',
+            '/.well-known/openid-configuration',
+          ].map(
+            (source) => ({ source, destination: `${mcp}${source}` }),
+          );
+        },
+      }),
     };
 
 export default withSerwist(nextConfig);

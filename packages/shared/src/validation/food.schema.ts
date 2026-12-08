@@ -84,7 +84,12 @@ export const importOffFoodSchema = z.object({
   sugarPer100g: z.number().nonnegative().nullable(),
   sodiumPer100g: z.number().nonnegative().nullable(),
   imageUrl: z.string().nullable(),
-  categories: z.string().nullable().optional(),
+  // OpenFoodFacts' search-a-licious sends a list. Search results cached
+  // before the API joined it (and apps that pass the hit on as is) still do.
+  categories: z.preprocess(
+    (v) => (Array.isArray(v) ? v.filter((c) => typeof c === 'string').join(', ') : v),
+    z.string().nullable().optional(),
+  ),
 });
 
 export type ExternalFoodSearchInput = z.infer<typeof externalFoodSearchSchema>;

@@ -1465,6 +1465,19 @@ because the *reasons* are not in the diffs — the what is in `git log`.
   first render; the restart reload (#73) left before the correcting
   render. It now saves only when changed, and an inline `<head>` script
   applies the class before paint (`lib/theme.ts`).
+- **Track sheet with the keyboard up (iOS).** The keyboard shrinks the web
+  view and the sheet's scroller to a sliver, and WebKit doesn't scroll an
+  inner scroller to the focused field, so Servings/Amount sat under the
+  footer button. `Sheet` now scrolls the focused field (and its label) into
+  the visible part of its scroller on focus and on every viewport resize.
+  Tapping the scrim or swiping down while a field is focused only puts the
+  keyboard away (the number pad has no Done key); it used to close the
+  sheet and lose the entry. Amount fields select their value on focus
+  (`lib/select-on-focus.ts`).
+- **OpenFoodFacts imports failed** ("Couldn't save that food", 422) for
+  search-a-licious hits: `categories` arrives as a list. Joined in
+  `openfoodfacts.service.ts`, and the import schema also accepts a list,
+  for results already cached in Redis and app builds that pass hits on.
 
 ---
 

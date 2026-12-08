@@ -216,12 +216,14 @@ async function fetchAlicious(query: string, pageSize: number, label: string): Pr
     }
     const data = JSON.parse(text) as AliciousResponse;
     const hits = data.hits ?? [];
-    // search-a-licious response: brands is an array, not a string
+    // search-a-licious response: brands and categories are arrays, not
+    // strings. An array left in categories failed the import's validation
+    // ("Couldn't save that food").
+    const asText = (v: unknown) => (Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : undefined);
     return hits
       .filter((h): h is AliciousHit & { code: string } => !!h.code)
       .map((h) => {
-        const rawBrands = (h as unknown as { brands?: unknown }).brands;
-        const brands = Array.isArray(rawBrands) ? rawBrands.join(', ') : (typeof rawBrands === 'string' ? rawBrands : undefined);
+        const brands = asText((h as unknown as { brands?: unknown }).brands);
         return {
           code: h.code,
           product_name:
@@ -231,7 +233,7 @@ async function fetchAlicious(query: string, pageSize: number, label: string): Pr
           brands,
           serving_size: h.serving_size,
           image_url: h.image_url,
-          categories: h.categories,
+          categories: asText((h as unknown as { categories?: unknown }).categories),
           nutriments: h.nutriments,
         };
       });

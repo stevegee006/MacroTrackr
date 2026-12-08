@@ -73,6 +73,42 @@ export function useSheetEscape(handler: EscapeHandler) {
   });
 }
 
+const TEXT_FIELD = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, select';
+
+/** The focused text field inside `root`, if any: the keyboard is (or is about to be) up. */
+function typingIn(root: HTMLElement | null): HTMLElement | null {
+  const el = document.activeElement;
+  return root && el instanceof HTMLElement && root.contains(el) && el.matches(TEXT_FIELD) ? el : null;
+}
+
+/** The nearest scrolling ancestor of `el` inside `root`. */
+function scrollerOf(el: HTMLElement, root: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
+}
+
+/**
+ * Scrolls the focused field (and the label above it) into the part of its
+ * scroller that's still showing. When the iOS keyboard opens, the web view
+ * shrinks and so does the sheet's scroll area, but WebKit doesn't scroll an
+ * inner scroller to the field, so it sat under the Track footer's button.
+ */
+function revealFocused(root: HTMLElement | null) {
+  const el = typingIn(root);
+  if (!el || !root) return;
+  const scroller = scrollerOf(el, root);
+  if (!scroller) return;
+  const s = scroller.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  const top = r.top - 32; // room for the field's label
+  const bottom = r.bottom + 12;
+  if (bottom > s.bottom) scroller.scrollTop += Math.min(bottom - s.bottom, r.top - 4 - s.top);
+  else if (top < s.top) scroller.scrollTop -= s.top - top;
+}
+
 /** Bottom padding for a sheet's scroll area: clears the home indicator. */
 export const SAFE_BOTTOM_PAD = 'calc(20px + env(safe-area-inset-bottom, 0px))';
 
@@ -106,7 +142,9 @@ export function Sheet({ open, onClose, label, title, header, children, size = 'a
   const [offset, setOffset] = useState<number | null>(null);
   const [durationMs, setDurationMs] = useState(OPEN_MS);
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ y0: number; t0: number; engaged: boolean } | null>(null);
+  const drag = useRef<{ y0: number; t0: number; engaged: boolean; typing: boolean } | null>(null);
+  // Whether a field had the keyboard up when the scrim was pressed.
+  const typingAtPress = useRef(false);
   const restoreFocus = useRef<HTMLElement | null>(null);
   const escapeRef = useRef<EscapeHandler | null>(null);
   const onCloseRef = useRef(onClose);
@@ -185,8 +223,42 @@ export function Sheet({ open, onClose, label, title, header, children, size = 'a
     };
   }, [open]);
 
+  // Keep the field being typed in visible as the keyboard opens and the
+  // sheet shrinks (revealFocused). Again after the keyboard animation, and
+  // on every viewport resize while a field is focused.
+  useEffect(() => {
+    if (!open) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const later = () => {
+      timers.splice(0).forEach(clearTimeout);
+      for (const ms of [0, 120, 350, 700]) timers.push(setTimeout(() => revealFocused(sheetRef.current), ms));
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement && e.target.matches(TEXT_FIELD)) later();
+    };
+    const onResize = () => {
+      if (typingIn(sheetRef.current)) later();
+    };
+    document.addEventListener('focusin', onFocusIn);
+    window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    return () => {
+      timers.forEach(clearTimeout);
+      document.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+    };
+  }, [open]);
+
+  /** Tapping outside or swiping down while typing puts the keyboard away;
+   *  only the next one closes. The number keypad has no Done key, so that
+   *  tap is how people dismiss it, and it used to throw the entry away. */
+  function dismissKeyboard() {
+    typingIn(sheetRef.current)?.blur();
+  }
+
   function onTouchStart(e: React.TouchEvent) {
-    drag.current = { y0: e.touches[0].clientY, t0: Date.now(), engaged: false };
+    drag.current = { y0: e.touches[0].clientY, t0: Date.now(), engaged: false, typing: !!typingIn(sheetRef.current) };
   }
 
   function onTouchMove(e: React.TouchEvent) {
@@ -210,6 +282,11 @@ export function Sheet({ open, onClose, label, title, header, children, size = 'a
     setDragging(false);
     setDurationMs(SETTLE_MS);
     if (dy > 120 || (v > 0.5 && dy > 30)) {
+      if (d.typing) {
+        dismissKeyboard();
+        setOffset(0);
+        return;
+      }
       void (async () => {
         try {
           const { Haptics, ImpactStyle } = await import('@capacitor/haptics');
@@ -247,7 +324,20 @@ export function Sheet({ open, onClose, label, title, header, children, size = 'a
           transition: dragging ? 'none' : `opacity 220ms ${EASE}`,
           touchAction: 'none',
         }}
-        onClick={onClose}
+        onPointerDown={() => {
+          typingAtPress.current = !!typingIn(sheetRef.current);
+        }}
+        onClick={() => {
+          const wasTyping = typingAtPress.current;
+          typingAtPress.current = false;
+          if (wasTyping) {
+            // iOS may already have blurred the field by now; either way this
+            // tap was for the keyboard, not the sheet.
+            dismissKeyboard();
+            return;
+          }
+          onClose();
+        }}
       />
 
       <div

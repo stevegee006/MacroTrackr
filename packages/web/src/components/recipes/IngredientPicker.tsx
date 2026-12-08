@@ -7,6 +7,7 @@ import type { FoodItem, FoodWithLastServing } from '@macrotracker/shared';
 import { apiFetch } from '@/lib/api-client';
 import { importExternalFood, type ExternalFood } from '@/lib/external-food';
 import { Spinner } from '@/components/ui/Spinner';
+import { selectAllOnFocus } from '@/lib/select-on-focus';
 import { BarcodeView } from '@/components/track/TrackContent';
 
 // Adds one ingredient to a recipe: find a food (search, recent, brands or a
@@ -270,6 +271,7 @@ function AmountStep({
             min="0"
             step="any"
             value={amount}
+            onFocus={selectAllOnFocus}
             onChange={(e) => setAmount(e.target.value)}
             className="h-12 min-w-0 flex-1 rounded-xl border border-gray-300 bg-white px-3 text-base text-gray-900 outline-none focus:border-emerald-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
           />

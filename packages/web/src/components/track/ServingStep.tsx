@@ -9,6 +9,7 @@ import { NutritionLabel } from '@/components/food/NutritionLabel';
 import { LabelScanner } from '@/components/scanner/LabelScanner';
 import { MealChips } from './ContextChip';
 import { SheetFooter } from './SheetFooter';
+import { selectAllOnFocus } from '@/lib/select-on-focus';
 import {
   MEAL_TYPE_LABELS,
   quickAddServing,
@@ -140,6 +141,7 @@ export function ServingStep({ food: initialFood, lastServing, target, onMeal, on
               inputMode="decimal"
               aria-label="Servings"
               value={qtyText}
+              onFocus={selectAllOnFocus}
               onChange={(e) => {
                 setQtyText(e.target.value);
                 const n = parseFloat(e.target.value);
@@ -164,6 +166,7 @@ export function ServingStep({ food: initialFood, lastServing, target, onMeal, on
               inputMode="decimal"
               aria-label="Amount in grams"
               value={gramsText}
+              onFocus={selectAllOnFocus}
               onChange={(e) => setGrams(e.target.value)}
               className="w-full min-w-0 bg-transparent text-lg font-bold text-gray-900 outline-none dark:text-gray-100"
             />

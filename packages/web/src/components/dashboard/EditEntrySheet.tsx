@@ -9,6 +9,7 @@ import { LOG_QUERY_KEYS } from '@/lib/use-track-logger';
 import { addDays, todayString } from '@/lib/utils';
 import { Sheet } from '@/components/ui/Sheet';
 import { MealChips } from '@/components/track/ContextChip';
+import { selectAllOnFocus } from '@/lib/select-on-focus';
 import {
   MACRO_LABEL_COLOR,
   TRACK_ERROR,
@@ -133,7 +134,7 @@ export function EditEntrySheet({
                   className={TRACK_FIELD}
                   inputMode="decimal"
                   value={form.servingQty}
-                  onFocus={(e) => e.target.select()}
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => set({ servingQty: e.target.value })}
                 />
               </label>
@@ -143,7 +144,7 @@ export function EditEntrySheet({
                   className={TRACK_FIELD}
                   inputMode="decimal"
                   value={form.servingSizeG}
-                  onFocus={(e) => e.target.select()}
+                  onFocus={selectAllOnFocus}
                   onChange={(e) => set({ servingSizeG: e.target.value })}
                 />
               </label>

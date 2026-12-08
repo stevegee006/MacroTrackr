@@ -1463,8 +1463,9 @@ because the *reasons* are not in the diffs — the what is in `git log`.
   register, SSO and change-password return to `/authorize` via
   `lib/next-path.ts`. Runs as its own `mcp` container behind the web
   domain, like openGym. Verified on a local stack with a scripted
-  connector; **not yet tried with real Claude/ChatGPT** (needs the public
-  web host after the redeploy).
+  connector, then confirmed live with Claude and ChatGPT (ChatGPT needed
+  3848ff1: its client document prefers `private_key_jwt` but lists
+  `none`).
 - **Dark mode kept after iOS restarts.** ThemeProvider saved "light" on its
   first render; the restart reload (#73) left before the correcting
   render. It now saves only when changed, and an inline `<head>` script
@@ -1559,10 +1560,10 @@ Portainer to reach users.
 Live host: `macros.geehive.com`, API on `macros-api.geehive.com`. Reverse
 proxy timeout has been raised to accommodate AI requests.
 
-**Pending migration:** `20261210_api_tokens` (AI assistants / MCP). Pull and
-redeploy the API to apply it; everything before it is applied. The live
-Portainer stack also needs the new `mcp` service and `MCP_URL` on web
-(`docker-compose.portainer.yml`).
+**Migrations:** all applied, including `20261210_api_tokens` (AI
+assistants / MCP, deployed 2026-12-08 with the new `mcp` service and
+`MCP_URL` on web). Claude and ChatGPT connectors both confirmed working
+against the live server.
 
 **Confirmed working against real data**: the smart quick-add (frequent
 foods rotate by meal time), dashboard contextual greeting, math input on
@@ -1613,10 +1614,16 @@ M4. ~~React #418~~ — fixed 2026-12-05 (BackgroundDecoration); confirmed
     gone from the Xcode console.
 M5. ~~Home-screen shortcut~~ — confirmed on device 2026-12-05.
 M6. ~~Torch button~~ — confirmed on device 2026-12-05.
-M7. Remaining TestFlight builds: bump the Build number each time. Build 13
-    uploaded 2026-12-06 (b2d0f76: the black screen after a resume reload is
-    fixed, #73; confirmed on device); the next upload is Build 14. No API
-    change. Build 12 (762061d, b79756a: goal celebrations, streak recovery
+M7. Remaining TestFlight builds: bump the Build number each time. Build 14
+    uploaded 2026-12-08 (c11f9b1: dark mode kept after iOS restarts;
+    28bc117: Track fields stay visible with the keyboard up, tapping
+    outside while typing only closes the keyboard, amount fields select on
+    tap; Settings → AI assistants); the next upload is Build 15. Needs the
+    API, web and new mcp containers (f7190b4, 3702507, 3848ff1; migration
+    `20261210_api_tokens`), deployed 2026-12-08. **On-device check of the
+    Track keyboard fix pending.** Build 13 (b2d0f76: the black screen after
+    a resume reload is fixed, #73; confirmed on device; no API change).
+    Build 12 (762061d, b79756a: goal celebrations, streak recovery
     tokens, dismissible missed-day banner) needed the API redeployed
     (`20261209_streak_recoveries`). Build 11 (5e1ebd9: compact bottom nav
     "option B", scanner close and torch moved to the bottom, scrollbar
